@@ -1,0 +1,52 @@
+{
+  "source_hash": "2455a75ecacf3cb83495cfe1ddad0b5876cbf9c54c42db2cdd3f4c9bb8898735",
+  "rules_hash": "d92f86727ed92939b1ccb59059dbeed6c7020414b59888d7a182688b06728d7e",
+  "tracks": [
+    {
+      "position": 1,
+      "spotify_track_id": "1111111111111111111111",
+      "track": "Sample Song",
+      "artists": [
+        "Demo Artist"
+      ],
+      "status": "review",
+      "confidence": "medium",
+      "youtube_video_id": null,
+      "youtube_url": null,
+      "source_type": "unknown",
+      "approved": false,
+      "reason": "依規則比對",
+      "assessments": [
+        {
+          "video_id": "DEMO0000001",
+          "title": "Demo Artist Sample Song Official Music Video",
+          "channel_id": "UCdddddddddddddddddddddd",
+          "channel_title": "Demo Artist",
+          "description": "Synthetic fixture, not a real video.",
+          "source_type": "unknown",
+          "reasons": [
+            "官方頻道與藝人關係尚未驗證"
+          ],
+          "rejected": false,
+          "confidence": "medium"
+        }
+      ]
+    },
+    {
+      "position": 2,
+      "spotify_track_id": "2222222222222222222222",
+      "track": "Missing Song",
+      "artists": [
+        "Demo Artist"
+      ],
+      "status": "not_found",
+      "confidence": "low",
+      "youtube_video_id": null,
+      "youtube_url": null,
+      "source_type": "unknown",
+      "approved": false,
+      "reason": "依規則比對",
+      "assessments": []
+    }
+  ]
+}

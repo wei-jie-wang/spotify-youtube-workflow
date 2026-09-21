@@ -1,0 +1,27 @@
+{
+  "source_hash": "2455a75ecacf3cb83495cfe1ddad0b5876cbf9c54c42db2cdd3f4c9bb8898735",
+  "tracks": {
+    "1": {
+      "query": "Demo Artist Sample Song",
+      "searched_at": "2026-09-21T13:31:31.636504+00:00",
+      "candidates": [
+        {
+          "video_id": "DEMO0000001",
+          "title": "Demo Artist Sample Song Official Music Video",
+          "channel_id": "UCdddddddddddddddddddddd",
+          "channel_title": "Demo Artist",
+          "description": "Synthetic fixture, not a real video."
+        }
+      ],
+      "search_status": "completed",
+      "history": []
+    },
+    "2": {
+      "query": "Demo Artist Missing Song",
+      "searched_at": "2026-09-21T13:31:31.638968+00:00",
+      "candidates": [],
+      "search_status": "completed",
+      "history": []
+    }
+  }
+}

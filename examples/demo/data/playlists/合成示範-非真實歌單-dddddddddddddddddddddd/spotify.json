@@ -1,0 +1,28 @@
+{
+  "playlist_name": "合成示範（非真實歌單）",
+  "spotify_playlist_id": "dddddddddddddddddddddd",
+  "spotify_url": "https://open.spotify.com/playlist/dddddddddddddddddddddd",
+  "track_count": 2,
+  "tracks": [
+    {
+      "position": 1,
+      "track_name": "Sample Song",
+      "artists": [
+        "Demo Artist"
+      ],
+      "album": "Synthetic Album",
+      "spotify_track_id": "1111111111111111111111",
+      "spotify_url": "https://open.spotify.com/track/1111111111111111111111"
+    },
+    {
+      "position": 2,
+      "track_name": "Missing Song",
+      "artists": [
+        "Demo Artist"
+      ],
+      "album": "Synthetic Album",
+      "spotify_track_id": "2222222222222222222222",
+      "spotify_url": "https://open.spotify.com/track/2222222222222222222222"
+    }
+  ]
+}

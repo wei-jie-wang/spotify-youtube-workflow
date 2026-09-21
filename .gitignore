@@ -1,0 +1,15 @@
+.env
+.env.*
+!.env.example
+tokens/
+credentials/
+*.token
+.venv/
+__pycache__/
+*.egg-info/
+cache/
+data/
+
+.workflow.lock
+!examples/demo/data/
+!examples/demo/data/**

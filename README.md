@@ -1,0 +1,92 @@
+# Spotify → YouTube Playlist Workflow
+
+可重複執行、可中斷續跑的 Python CLI MVP。保留 Spotify 曲目順序，保存 YouTube 搜尋候選，依 YAML 規則產生影片對照與人工審核清單。此版本不建立或修改 YouTube 播放清單。
+
+## 快速開始
+
+需求：Python 3.9+、macOS 或 Linux。請在本專案目錄執行。
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -e .
+cp .env.example .env
+```
+
+在 `.env` 填入 `SPOTIFY_CLIENT_ID` 與 `YOUTUBE_API_KEY`。Spotify 使用 PKCE，不需要 Client Secret；Google OAuth 欄位保留供 Phase 2。勿將真實憑證貼到程式碼或提交 Git。
+
+1. 在 Spotify Developer Dashboard 建立 App，將 Redirect URI 設為 `http://127.0.0.1:8888/callback`，需與 `.env` 完全一致。
+2. Spotify App 與登入帳號必須符合其 Developer Dashboard 的存取資格、允許使用者與歌單權限。若回傳 403，先檢查目前的開發模式限制與歌單權限。
+3. 在 Google Cloud 專案啟用 YouTube Data API v3 並建立 API Key。
+4. 執行授權，手動開啟終端機顯示的 Spotify 網址。瀏覽器導回本機後，token 以權限 0600 保存，後续會自動刷新。
+
+```bash
+python -m app login
+python -m app import-spotify "https://open.spotify.com/playlist/0gh4ZDRLKmIVfGJNnN5RtC"
+python -m app map-youtube "少年遊-0gh4ZDRLKmIVfGJNnN5RtC"
+python -m app validate "少年遊-0gh4ZDRLKmIVfGJNnN5RtC"
+```
+
+`import-spotify` 會列印實際 slug；若歌單改名，請使用列印的值。曲目數由 API 取得，不將需求文件的 198 首視為現況。
+
+## 日常操作
+
+```bash
+# 配額耗盡、連線失敗或中斷後繼續
+python -m app resume "<playlist-slug>"
+
+# 修改規則後，僅重算既有候選，不呼叫 API
+python -m app review "<playlist-slug>"
+
+# 明確要求重新搜尋（会消耗配額）
+python -m app map-youtube "<playlist-slug>" --refresh
+
+# 人工查看影片並確認後，核准已儲存的候選
+python -m app approve "<playlist-slug>" 34 "VIDEO_ID_11" \
+  --source-type official_music_video --note "已核對藝人官網連結與歌曲版本"
+
+python -m app validate-all
+python -m unittest discover -s tests -v
+```
+
+`--root /path/to/run` 可設定獨立資料目錄；`--rules /path/to/rules.yaml` 可指定規則。兩個全域選項放在子命令前。`.env` 讀取自 root；預設規則來自本專案。請以 editable install 使用此 MVP。
+
+## 產出
+
+每個歌單在 `data/playlists/<slug>/` 保存：
+
+- `spotify.json`、`spotify.md`：原始曲目及排序。
+- `youtube-candidates.json`：每首歌的 pending / completed / failed 搜尋狀態、候選及 refresh 歷史。
+- `youtube-mapping.json`、`youtube-mapping.md`：matched / review / not_found 與信心等級、判斷理由。
+- `review.md`：只列 review。not_found 可在 mapping 查看；它不是 API 失敗的代稱。
+- `approvals.json`：人工核准、說明及前次決定，與自動判斷分離。
+- `mapping-history.json`：完成每次重算後保存的判斷快照。
+
+`cache/youtube-search.json` 跨歌單重用相同查詢；每次 API 成功即保存。搜尋失敗不會當作空結果。所有持久化檔案採原子替換；程序鎖防止同一 root 同時寫入。多個報表間不是資料庫交易，中斷後執行 resume 或 review 即可重建一致報表。
+
+預設忽略 data、cache、token 與 `.env`，避免上傳私人資料。如需 CI 驗證實際歌單，審查後可用 `git add -f data/playlists/<slug>/` 明確納入版本控管；CI 會驗證已追蹤資料。
+
+## 比對規則與限制
+
+編輯 `rules/youtube-matching.yaml`：影片類型優先序、排除模式、版本差異及 Topic 政策都集中於此。
+
+官方身分**不依標題或頻道名稱推定**。在 `channels` 登錄已確認的頻道 ID、artist / label / topic 類型、藝人名稱及證據 URL，才能自動 matched。初始名單為空，因此第一輪合理候選通常進入 review。Topic 名稱僅代表 audio 候選，仍需來源證據。加入可信頻道後使用 `review` 重算，不耗搜尋配額。
+
+曲名、所有 Spotify 藝人與 featuring 文字需在標題完整對應；不同拼法、翻譯、混音名稱、標點及語言差異可能保守進入 review。偵測到 Live、Remix、Acoustic、Edit、Remaster、Cover 等版本差異會拒絕自動匹配。同優先度有多個高信心候選時也會 review。規則是啟發式文字比對，不分析影片聲音或畫面。
+
+每首歌使用一次基本查詢、最多 10 個候選；可能找不到實際存在的影片。YouTube 配額錯誤會停止並保存進度，之後 resume。尚未完成的搜尋標記 review / low，不會誤標 not_found。
+
+Spotify 本機歌曲、不可用項目或 podcast 會明確中止匯入並標示位置，避免悄悄丟失曲目。匯入前後檢查 snapshot 與曲目總數。Spotify 匯入中斷會重新擷取；逐首 checkpoint 適用於 YouTube 搜尋。歌單更新後的差異同步不在 MVP：若來源已變動，使用不同 `--root` 保存新快照。
+
+## 驗證狀態
+
+已建立離線測試與 GitHub Actions（Python 3.9 / 3.12）。CI 不呼叫外部 API、不使用 secrets。包含 schema、排序、重複影片、版本差異、cache / resume、人工核准與 Spotify 分頁測試。
+
+`examples/demo/` 為明確標示的合成示範資料，影片 ID 並非真實影片，不是「少年遊」驗收結果。實際「少年遊」驗收需配置憑證、完成 OAuth，再核對 Spotify 當時的完整曲目數與順序。尚未實際呼叫帳號 API，尚未在 GitHub 執行 CI。
+
+## API 文件
+
+- [Spotify PKCE](https://developer.spotify.com/documentation/web-api/tutorials/code-pkce-flow)
+- [Spotify Playlist Items](https://developer.spotify.com/documentation/web-api/reference/get-playlists-items)（使用 `/items`，讀取 `item` 並相容舊 `track` 欄位）
+- [Spotify 開發模式遷移說明](https://developer.spotify.com/documentation/web-api/tutorials/february-2026-migration-guide)
+- [YouTube search.list](https://developers.google.com/youtube/v3/docs/search/list)
