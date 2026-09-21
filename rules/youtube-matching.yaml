@@ -1,0 +1,40 @@
+priority:
+  - official_music_video
+  - official_performance
+  - official_live
+  - official_visualizer
+  - official_lyric_video
+  - official_audio
+  - artist_official_other
+  - label_official_other
+  - topic_audio
+allow_topic_channel: true
+allow_live_when_original_not_live: false
+allow_remix_when_original_not_remix: false
+reject_patterns:
+  - '\b(reaction|nightcore|sped[ -]?up|speed[ -]?up|slowed|fan[ -]?(upload|made)|re[ -]?upload|compilation)\b'
+version_patterns:
+  live: '\blive\b|現場|演唱會'
+  remix: '\bremix\b'
+  acoustic: '\bacoustic\b'
+  radio_edit: '\bradio\s+edit\b'
+  extended: '\bextended(\s+mix)?\b'
+  remaster: '\bremaster(ed)?\b'
+  instrumental: '\binstrumental\b|純音樂'
+  karaoke: '\bkaraoke\b|卡拉OK'
+  cover: '\bcover\b|翻唱'
+  deluxe: '\bdeluxe\b'
+  edit: '\bedit\b'
+video_types:
+  official_live: '\blive\b|現場|演唱會'
+  official_performance: '\bperformance\b'
+  official_music_video: '\b(music video|official mv|mv)\b'
+  official_visualizer: '\bvisuali[sz]er\b'
+  official_lyric_video: '\blyrics?\b'
+  official_audio: '\baudio\b'
+# Trust exact channel IDs only. Supply verified artist relationships and evidence URL.
+# UC...:
+#   kind: artist  # artist, label, or topic
+#   artists: [Artist A]
+#   evidence: https://artist.example/youtube
+channels: {}
