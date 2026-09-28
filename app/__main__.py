@@ -10,6 +10,10 @@ from .workflow import approve, folder, import_source, lock, run
 
 
 def main():
+    # Redirected Windows output can default to an encoding without Chinese.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(description="Spotify → YouTube 可審核的 MVP workflow")
     parser.add_argument("--root", type=Path, default=Path.cwd(), help="設定、token、資料及快取根目錄")
     parser.add_argument("--rules", type=Path, default=Path(__file__).resolve().parent.parent / "rules/youtube-matching.yaml")
