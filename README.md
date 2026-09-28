@@ -4,7 +4,7 @@
 
 ## 快速開始
 
-需求：Python 3.9+、macOS 或 Linux。請在本專案目錄執行。
+需求：Python 3.9+、Windows、macOS 或 Linux。請在本專案目錄執行。
 
 ```bash
 python3 -m venv .venv
@@ -13,12 +13,22 @@ python -m pip install -e .
 cp .env.example .env
 ```
 
+Windows PowerShell 可使用以下指令建立環境；若已有 `.env`，請保留現有設定：
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -e .
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+```
+
+Windows 後續指令請將 `python` 替換為 `.\.venv\Scripts\python.exe`，不需啟用環境。
+
 在 `.env` 填入 `SPOTIFY_CLIENT_ID` 與 `YOUTUBE_API_KEY`。Spotify 使用 PKCE，不需要 Client Secret；Google OAuth 欄位保留供 Phase 2。勿將真實憑證貼到程式碼或提交 Git。
 
 1. 在 Spotify Developer Dashboard 建立 App，將 Redirect URI 設為 `http://127.0.0.1:8888/callback`，需與 `.env` 完全一致。
 2. Spotify App 與登入帳號必須符合其 Developer Dashboard 的存取資格、允許使用者與歌單權限。若回傳 403，先檢查目前的開發模式限制與歌單權限。
 3. 在 Google Cloud 專案啟用 YouTube Data API v3 並建立 API Key。
-4. 執行授權，手動開啟終端機顯示的 Spotify 網址。瀏覽器導回本機後，token 以權限 0600 保存，後续會自動刷新。
+4. 執行授權，手動開啟終端機顯示的 Spotify 網址。瀏覽器導回本機後，token 保存於 `tokens/spotify.json`，後续會自動刷新。macOS / Linux 使用權限 0600；Windows 使用資料夾繼承的檔案存取權限。
 
 ```bash
 python -m app login

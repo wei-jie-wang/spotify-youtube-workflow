@@ -1,4 +1,5 @@
 import io
+import os
 from pathlib import Path
 import tempfile
 import time
@@ -34,4 +35,5 @@ class APITests(unittest.TestCase):
                 with patch('app.spotify.request', return_value={'access_token': 'new', 'expires_in': 3600}):
                     self.assertEqual(Spotify(root).token(), 'new')
             self.assertEqual(read(root / 'tokens/spotify.json')['refresh_token'], 'refresh')
-            self.assertEqual((root / 'tokens/spotify.json').stat().st_mode & 0o777, 0o600)
+            if os.name != 'nt':
+                self.assertEqual((root / 'tokens/spotify.json').stat().st_mode & 0o777, 0o600)

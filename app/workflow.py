@@ -1,8 +1,13 @@
 from contextlib import contextmanager
 from datetime import datetime, timezone
-import fcntl
+import errno
 import html
+import os
 import re
+if os.name == "nt":
+    import msvcrt
+else:
+    import fcntl
 from . import validation, youtube
 from .matching import load_rules, match
 from .storage import digest, read, write
@@ -19,15 +24,31 @@ def md(value):
 @contextmanager
 def lock(root):
     root.mkdir(parents=True, exist_ok=True)
-    with (root / ".workflow.lock").open("w") as handle:
+    with (root / ".workflow.lock").open("a+b") as handle:
+        # Windows locks a byte range; keep a byte in the shared lock file.
+        if os.name == "nt":
+            handle.seek(0, os.SEEK_END)
+            if handle.tell() == 0:
+                handle.write(b"\0")
+                handle.flush()
+            handle.seek(0)
         try:
-            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
+            if os.name == "nt":
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as error:
+            if error.errno not in (errno.EACCES, errno.EAGAIN, errno.EDEADLK):
+                raise
             raise ValueError("另一個 workflow 正在執行。") from None
         try:
             yield
         finally:
-            fcntl.flock(handle, fcntl.LOCK_UN)
+            if os.name == "nt":
+                handle.seek(0)
+                msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                fcntl.flock(handle, fcntl.LOCK_UN)
 
 
 def folder(root, slug):

@@ -1,13 +1,15 @@
 import copy
 from pathlib import Path
 import tempfile
+import subprocess
+import sys
 import unittest
 from unittest.mock import patch
 from app import validation
 from app.matching import load_rules, match
 from app.spotify import Spotify, playlist_id
 from app.storage import read, write
-from app.workflow import approve, folder, import_source, run
+from app.workflow import approve, folder, import_source, lock, run
 
 RULES = Path(__file__).resolve().parents[1] / "rules/youtube-matching.yaml"
 CHANNEL = "UC" + "a" * 22
@@ -71,6 +73,22 @@ class WorkflowTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
+
+    def test_lock_blocks_another_process_and_releases(self):
+        code = "from pathlib import Path; import sys; from app.workflow import lock\ntry:\n with lock(Path(sys.argv[1])): pass\nexcept ValueError:\n sys.exit(2)\n"
+        command = [sys.executable, "-c", code, str(self.root)]
+        with lock(self.root):
+            blocked = subprocess.run(command, cwd=RULES.parent.parent, capture_output=True, text=True)
+            self.assertEqual(blocked.returncode, 2, blocked.stderr)
+        released = subprocess.run(command, cwd=RULES.parent.parent, capture_output=True, text=True)
+        self.assertEqual(released.returncode, 0, released.stderr)
+
+    def test_lock_releases_after_error(self):
+        with self.assertRaises(RuntimeError):
+            with lock(self.root):
+                raise RuntimeError("interrupted")
+        with lock(self.root):
+            pass
 
     def test_resume_after_failure_and_cache(self):
         slug = import_source(self.root, source([track(), track(2, "Song B", "b" * 22)]))
