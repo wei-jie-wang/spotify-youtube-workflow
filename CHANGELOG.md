@@ -54,3 +54,16 @@
 - [Spotify Music Metadata Style Guide v2.2.0](https://assets.ctfassets.net/jtdj514wr91r/2MCgL0vUEcl8MJijHPcLG1/17e8114c81872a85a34dca6b9f4e5f41/Spotify_Music_Metadata_Style_Guide_V2.2.0.pdf)
 - [YouTube 憑證申請](https://developers.google.com/youtube/registering_an_application)
 - [YouTube Search API](https://developers.google.com/youtube/v3/docs/search/list)
+
+### 藝人別名對照表製作（第一輪完成）
+
+- 使用者確認本次製作的是藝人中英文／別名對照表，並明確允許向 Wikidata、MusicBrainz、搜尋引擎及藝人／唱片公司／音樂平台網站查詢公開藝人名稱與 ID；未傳送歌單名稱、完整歌曲清單、帳號或憑證。
+- 依既有歌單快照補取 Spotify Artist ID，核對 311 首曲目的 ID、名稱、藝人及順序，並於讀取前後確認 snapshot 未變動；原始 `spotify.json` 未修改。
+- 整理出 160 個不重複名稱、161 個不同 Artist ID；`Ye Chui Qing` 對應兩個不同 ID，分開保存，未推定為同一人。
+- 本機建立歌單目錄的 `artist-inventory.json`，以及 `data/artists/aliases.json`、`aliases.md`、`aliases-review.md`、`README.md`；沿用既有 `data/` 與 `cache/` 的 Git 忽略政策。
+- 初次 Wikidata 查詢因尚未取得第三方傳送許可遭自動審查拒絕；取得使用者許可後續查。第一批取得 21 個 ID 的資料，後續遇到 HTTP 429 與長時間 Retry-After，停止該來源續查，保留部分結果與明確失敗狀態。
+- MusicBrainz 查詢完整涵蓋 161 個 ID；101 筆取得唯一有效的藝人連結，另有一筆為群星彙整署名。依精確 ID 連結與藝名／本地化別名核對；未把拼音反推、法律姓名或搜尋提示當作藝名。
+- 以唱片公司與音樂平台頁面補充核對杜德偉、陳昇、李翊君、趙傳、黃乙玲、周傳雄、范曉萱、王馨平；逐筆保存來源、日期及核對方法。
+- 第一輪結果：70 筆有已確認別名、77 筆保留原名而未新增別名、14 筆待查。待查署名另列代表曲目及位置，避免混淆同名人物、複合署名與製作／工程角色。
+- 原始來源 hash、161 個 ID 完整覆蓋、別名證據與優先搜尋名稱一致性檢查通過；單元測試與 `validate-all` 通過。
+- 尚未將別名表接入 YouTube 搜尋與比對程式；未修改 matching 規則、YouTube 候選資料或人工核准。
