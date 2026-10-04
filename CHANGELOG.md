@@ -1,0 +1,56 @@
+# CHANGELOG
+
+記錄專案變更、實際執行結果與設計決策。已完成與尚未實作的事項分開列示；不記錄憑證、token 或 OAuth 授權網址。
+
+## 2026-10-04
+
+### 專案閱讀與環境準備（已完成）
+
+- 閱讀 repository 指引、README、原始需求、操作流程、交接文件、主要程式、比對規則與測試。
+- 確認目前 MVP 保留 Spotify 曲目順序，分開保存來源、YouTube 候選與人工核准，支援 cache／checkpoint／resume；不建立或修改 YouTube 播放清單。
+- 確認目前程式已支援 Windows 程序鎖與 UTF-8 CLI 輸出；HANDOFF.md 中「Windows 尚未支援」等敘述已過時，該文件尚未更新。
+- 提供 Spotify Developer Dashboard 與 Google Cloud 的官方申請入口。
+- 從 `.env.example` 建立本機 `.env`，設定僅限目前使用者讀寫的權限（0600），並確認 Git 忽略此檔案。
+- 使用者填寫 `SPOTIFY_CLIENT_ID` 與 `YOUTUBE_API_KEY`；僅檢查欄位是否非空，未顯示值。Redirect URI 與 `http://127.0.0.1:8888/callback` 一致。
+- 初次驗證使用系統 Python 3.7，因低於專案要求的 Python 3.9+ 且缺少 `jsonschema`，無法完成測試與資料驗證。
+- Homebrew 安裝因共用目錄權限不足失敗；未變更共用目錄擁有者。改用 uv 將 Python 3.12.15 安裝於已被 Git 忽略的 `cache/python/`，並建立 `.venv/`、安裝專案與依賴。
+
+### 驗證與真實歌單匯入（已完成）
+
+- `.venv/bin/python -m unittest discover -s tests -v`：22 項離線測試全部通過。
+- `.venv/bin/python -m app validate-all`：匯入前通過規則驗證，當時無真實歌單資料。
+- `.venv/bin/python -m app --root examples/demo validate-all`：1 個合成示範歌單與規則驗證通過。
+- 使用者在瀏覽器完成 Spotify PKCE OAuth，程式成功將授權保存於本機忽略目錄。
+- 匯入 Spotify 歌單「少年遊」（ID：`0gh4ZDRLKmIVfGJNnN5RtC`），取得 311 首曲目，position 為 1–311，保留 API 回傳順序。
+- 產出 `data/playlists/少年遊-0gh4ZDRLKmIVfGJNnN5RtC/spotify.json` 與 `spotify.md`。
+- 匯入後再次執行 `validate-all`：1 個真實歌單與規則驗證通過。此為程式完整性檢查，尚未逐首人工核對 Spotify 介面。
+- 尚未執行 YouTube 候選搜尋，亦尚未驗證 YouTube API Key 的有效性或配額。
+
+### 藝人名稱差異調查（已完成）
+
+- 使用者發現 Spotify 介面顯示「張雨生」，匯入資料卻為 `Zhang Yu Sheng`。
+- 核對資料與 `app/spotify.py`：目前直接保存 Spotify API 的 `artists[].name`，沒有執行中英文翻譯。
+- Spotify metadata 規範允許分開提交名稱翻譯；公開歌單 API 沒有提供指定藝人名稱語言的 `locale` 參數。介面可能使用本地化名稱，但本次未確認 Spotify 介面的內部選名機制。
+- 更正先前「API 只提供 name」的簡化說法：藝人物件也提供 ID、URI 等識別欄位；目前專案未保存 Artist ID。
+- 確認現有文字比對不會自動將 `Zhang Yu Sheng` 與「張雨生」視為同一藝人，可能影響 YouTube 搜尋與候選判斷。
+
+### 別名表流程（已討論，尚未實作）
+
+- 使用者同意建立經確認的藝人別名表，並建議採用「現有名單 → 比對具公信力的網路來源 → 產出別名表」。
+- 建議先整理歌單中不重複的藝人，查詢現有別名表；缺少資料時才搜尋可信來源，核對身分後更新別名表。每位藝人的結果可跨歌曲與歌單重用。
+- Google 作為尋找來源的入口；搜尋排名與摘要不直接作為確認證據。
+- 建議優先使用 Spotify 同一藝人頁面、藝人官網與唱片公司官網；具編輯制度的音樂平台或資料庫作為交叉核對來源。歌詞網站與社群資訊僅提供線索。
+- 建議以 Spotify Artist ID 識別藝人，記錄原始名稱、優先搜尋名稱、別名、來源 URL、核對說明、狀態與查核日期；代表歌曲與專輯協助排除同名藝人。
+- 建議將 `confirmed` 與 `needs_review` 分開；只有已確認別名可用於正式搜尋與比對，待確認資料另外保存。
+- 建議已確認中文名稱者優先使用中文搜尋，必要時再以原始名稱補搜，保存每次查詢與快取。
+- Spotify 原始來源資料保持原樣；別名資料獨立保存。別名確認不等於官方影片確認，既有頻道證據、版本差異與人工核准規則仍適用。
+- 尚未新增別名表、Artist ID 保存、網路查核、自動補搜或別名比對功能；本次僅記錄設計方向，不表示功能已上線。
+
+### 參考文件
+
+- [Spotify 開立 App](https://developer.spotify.com/documentation/web-api/concepts/apps)
+- [Spotify Playlist Items](https://developer.spotify.com/documentation/web-api/reference/get-playlists-items)
+- [Spotify Artist](https://developer.spotify.com/documentation/web-api/reference/get-an-artist)
+- [Spotify Music Metadata Style Guide v2.2.0](https://assets.ctfassets.net/jtdj514wr91r/2MCgL0vUEcl8MJijHPcLG1/17e8114c81872a85a34dca6b9f4e5f41/Spotify_Music_Metadata_Style_Guide_V2.2.0.pdf)
+- [YouTube 憑證申請](https://developers.google.com/youtube/registering_an_application)
+- [YouTube Search API](https://developers.google.com/youtube/v3/docs/search/list)
