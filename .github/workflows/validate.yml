@@ -8,8 +8,11 @@ jobs:
   validate:
     runs-on: ${{ matrix.os }}
     strategy:
+      # Report every combination instead of cancelling the rest on the first failure.
+      fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        # ubuntu-latest (26.04) no longer provides Python 3.9; pin the image that does.
+        os: [ubuntu-24.04, windows-latest]
         python: ['3.9', '3.12']
     steps:
       - uses: actions/checkout@v4

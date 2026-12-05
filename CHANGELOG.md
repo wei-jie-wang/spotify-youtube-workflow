@@ -124,3 +124,11 @@
 - 依使用者回饋調整審核介面：目前選用的影片以與操作按鈕同尺寸的「已選用」方塊標示，同列按鈕對齊卡片底部；貼上網址的欄位移到查詢字串那一列的右側並精簡文字。
 - 系統排程：已用 launchd 排定 2026-12-06 16:12 透過終端機執行一次 `resume`（純背景執行會被 macOS 隱私保護擋住桌面資料夾）；腳本位於 `~/.local/share/spotify-youtube-workflow/`，執行後自動移除排程。
 
+## 2026-12-06
+
+### 推送與 CI 修正
+
+- 本機 5 筆 commit 已推送至 `wei-jie-wang/spotify-youtube-workflow` 的 `main`（最新 `fc9b488`）。推送發生在切換 GitHub CLI 啟用帳號為 `wei-jie-wang` 的同時，並非由助理執行 `git push`；推測為編輯器的自動同步，未確認。推送後啟用帳號已切回 `vic-wj-wang`。
+- 推送後 GitHub Actions 失敗：`ubuntu-latest` 已是 Ubuntu 26.04，不再提供 Python 3.9，`setup-python` 步驟失敗，其餘組合被 fail-fast 取消；測試本身未執行。
+- 依使用者決定，CI 的 Ubuntu 固定為 `ubuntu-24.04` 以繼續驗證 Python 3.9，並關閉 fail-fast 讓每個組合各自回報。
+
