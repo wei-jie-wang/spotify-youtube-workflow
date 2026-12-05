@@ -1,7 +1,7 @@
 import argparse
 from pathlib import Path
 import sys
-from . import validation
+from . import aliases, validation
 from .api import APIError
 from .matching import TYPES, load_rules
 from .spotify import Spotify, login, playlist_id
@@ -17,6 +17,7 @@ def main():
     parser = argparse.ArgumentParser(description="Spotify → YouTube 可審核的 MVP workflow")
     parser.add_argument("--root", type=Path, default=Path.cwd(), help="設定、token、資料及快取根目錄")
     parser.add_argument("--rules", type=Path, default=Path(__file__).resolve().parent.parent / "rules/youtube-matching.yaml")
+    parser.add_argument("--aliases", type=Path, help="藝人別名表；預設為 <root>/data/artists/aliases.json")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("login")
     imp = sub.add_parser("import-spotify")
@@ -36,6 +37,7 @@ def main():
     args = parser.parse_args()
     root = args.root.resolve()
     load_env(root / ".env")
+    alias_table = args.aliases or root / "data/artists/aliases.json"
     try:
         with lock(root):
             if args.command == "login":
@@ -44,20 +46,25 @@ def main():
             elif args.command == "import-spotify":
                 print(import_source(root, Spotify(root).playlist(playlist_id(args.url))))
             elif args.command in ("map-youtube", "resume", "review"):
-                mapped = run(root, args.slug, args.rules, refresh=getattr(args, "refresh", False), offline=args.command == "review")
+                mapped = run(root, args.slug, args.rules, refresh=getattr(args, "refresh", False), offline=args.command == "review", aliases_path=alias_table)
                 print(" / ".join(f"{s}: {sum(r['status'] == s for r in mapped['tracks'])}" for s in ("matched", "review", "not_found")))
+                if mapped["aliases_hash"] is None:
+                    print("未套用藝人別名：缺少別名表或此歌單的 artist-inventory.json，以 Spotify 原始名稱搜尋與比對。")
                 print(folder(root, args.slug) / "review.md")
             elif args.command == "approve":
                 if not args.note.strip():
                     raise ValueError("核准需提供審核說明")
-                approve(root, args.slug, args.position, args.video_id, args.source_type, args.note, args.rules)
+                approve(root, args.slug, args.position, args.video_id, args.source_type, args.note, args.rules, alias_table)
                 print("人工核准已保存。")
             else:
                 load_rules(args.rules)
+                if read(alias_table) is not None:
+                    aliases.validate(read(alias_table))
                 paths = [folder(root, args.slug)] if args.command == "validate" else sorted((root / "data/playlists").glob("*"))
                 for path in paths:
                     data = read(path / "spotify.json")
                     validation.source(data)
+                    aliases.resolve(alias_table, path / "artist-inventory.json", data)
                     if (path / "youtube-candidates.json").exists():
                         validation.candidates(data, read(path / "youtube-candidates.json"))
                     if (path / "youtube-mapping.json").exists():

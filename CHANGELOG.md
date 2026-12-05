@@ -67,3 +67,16 @@
 - 第一輪結果：70 筆有已確認別名、77 筆保留原名而未新增別名、14 筆待查。待查署名另列代表曲目及位置，避免混淆同名人物、複合署名與製作／工程角色。
 - 原始來源 hash、161 個 ID 完整覆蓋、別名證據與優先搜尋名稱一致性檢查通過；單元測試與 `validate-all` 通過。
 - 尚未將別名表接入 YouTube 搜尋與比對程式；未修改 matching 規則、YouTube 候選資料或人工核准。
+
+## 2026-12-05
+
+### 藝人別名接入搜尋與比對（已實作，尚未執行真實 YouTube 搜尋）
+
+- 新增 `app/aliases.py`：讀取 `data/artists/aliases.json` 與歌單目錄的 `artist-inventory.json`，依 Spotify Artist ID 解析每首曲目各藝人的可用名稱；僅使用 `confirmed` 的 `confirmed_aliases`，不使用候選別名。
+- 搜尋改為先用 `preferred_search_name`；結果中沒有任何標題同時包含曲名與所有藝人時，才以 Spotify 原始名稱補搜一次並合併候選。逐首 checkpoint、快取與 resume 行為不變。
+- 比對時標題出現原始名稱或已確認別名皆視為藝人吻合；官方頻道關係同樣接受已確認別名。頻道證據、版本差異、同影片重複與人工核准規則未變更，`rules/youtube-matching.yaml` 未修改。
+- `youtube-mapping.json` 新增 `aliases_hash`；`review.md` 列出實際查詢字串。新增全域選項 `--aliases`；`validate` / `validate-all` 會檢查別名表與清冊。
+- 缺少別名表或清冊時沿用原始名稱並由 CLI 提示；清冊與快照不一致或未涵蓋曲目藝人時明確報錯。
+- 驗證：29 項離線測試通過（新增 7 項）；`validate-all` 與示範資料驗證通過。以真實歌單離線解析，311 首中 186 首的查詢會改用已確認別名；未呼叫 YouTube API，未產生候選或 mapping。
+- 本機 `.venv` 原指向另一台電腦的路徑而無法執行，`cache/python/` 內的 x86_64 Python 3.12 在此機器（arm64）也無法啟動；已用系統 Python 3.9.6 重建 `.venv` 並以 editable 模式安裝專案，測試與驗證在新環境通過。
+- 已知限制：署名含製作／工程人員的曲目（最多 19 位）仍要求標題包含所有署名，預期會進入 review；`artist-inventory.json` 目前由人工流程產生，匯入指令尚未自動保存 Artist ID。

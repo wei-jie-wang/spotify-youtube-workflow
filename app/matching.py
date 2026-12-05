@@ -39,16 +39,26 @@ def load_rules(path):
     return rules
 
 
-def assess(track, candidate, rules):
-    title = candidate["title"]
+def text_match(track, title, names=None):
+    """Whether the title names the track and every credited artist (by any accepted name)."""
     normalized = norm(title)
+    groups = names or [[a] for a in track["artists"]]
+    return (contains(normalized, norm(track["track_name"])),
+            all(any(contains(normalized, norm(n)) for n in group) for group in groups))
+
+
+def assess(track, candidate, rules, names=None):
+    # names: per-artist accepted names (Spotify name plus confirmed aliases), in artist order.
+    names = names or [[a] for a in track["artists"]]
+    title = candidate["title"]
+    named, credited = text_match(track, title, names)
     reasons = []
     rejected = any(re.search(p, title, re.I) for p in rules["reject_patterns"])
     if rejected:
         reasons.append("禁止的影片類型")
-    if not contains(normalized, norm(track["track_name"])):
+    if not named:
         reasons.append("曲名未完整吻合")
-    if not all(contains(normalized, norm(a)) for a in track["artists"]):
+    if not credited:
         reasons.append("藝人或 featuring 資訊未完整吻合")
     for version, pattern in rules["version_patterns"].items():
         source = bool(re.search(pattern, track["track_name"], re.I))
@@ -58,7 +68,7 @@ def assess(track, candidate, rules):
             reasons.append(f"版本不符：{version}")
             rejected = True
     relation = rules["channels"].get(candidate["channel_id"], {})
-    official = bool(relation) and norm(track["artists"][0]) in [norm(a) for a in relation["artists"]]
+    official = bool(relation) and bool({norm(n) for n in names[0]} & {norm(a) for a in relation["artists"]})
     topic = candidate["channel_title"].endswith(" - Topic") or relation.get("kind") == "topic"
     source_type = "unknown"
     if topic:
@@ -75,8 +85,8 @@ def assess(track, candidate, rules):
                 confidence="high" if not reasons else "low" if rejected else "medium")
 
 
-def match(track, candidates, rules):
-    assessments = [assess(track, c, rules) for c in candidates]
+def match(track, candidates, rules, names=None):
+    assessments = [assess(track, c, rules, names) for c in candidates]
     high = [c for c in assessments if c["confidence"] == "high" and not c["rejected"]]
     high.sort(key=lambda c: rules["priority"].index(c["source_type"]))
     ambiguous = len(high) > 1 and high[0]["source_type"] == high[1]["source_type"]

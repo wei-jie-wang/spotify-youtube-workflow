@@ -8,8 +8,8 @@ if os.name == "nt":
     import msvcrt
 else:
     import fcntl
-from . import validation, youtube
-from .matching import load_rules, match
+from . import aliases, validation, youtube
+from .matching import load_rules, match, text_match
 from .storage import digest, read, write
 
 
@@ -75,7 +75,7 @@ def import_source(root, data):
     return slug
 
 
-def render(path, data, mapped):
+def render(path, data, mapped, candidates):
     lines = [f"# {md(data['playlist_name'])} — YouTube Mapping", "", "| # | Artist | Track | YouTube | Type | Status | Confidence |", "|---|---|---|---|---|---|---|"]
     review = [f"# {md(data['playlist_name'])} — Review", ""]
     for row in mapped["tracks"]:
@@ -84,6 +84,10 @@ def render(path, data, mapped):
         if row["status"] == "review":
             review += [f"## #{row['position']} {md(', '.join(row['artists']))} — {md(row['track'])}", "",
                        f"Spotify: https://open.spotify.com/track/{row['spotify_track_id']}", "", f"Current status: review — {md(row['reason'])}", ""]
+            entry = candidates["tracks"][str(row["position"])]
+            if entry.get("query"):
+                searched = [entry["query"]] + ([entry["fallback"]["query"]] if entry.get("fallback") else [])
+                review += ["Search: " + md(" ／ ".join(searched)), ""]
             for c in row["assessments"]:
                 review += [f"- {md(c['title'])}", f"  - Channel: {md(c['channel_title'])} ({c['channel_id']})",
                            f"  - Type: {c['source_type']}", f"  - URL: https://www.youtube.com/watch?v={c['video_id']}",
@@ -93,7 +97,7 @@ def render(path, data, mapped):
     write(path / "review.md", "\n".join(review).rstrip() + "\n")
 
 
-def run(root, slug, rules_path, refresh=False, offline=False, search_fn=None):
+def run(root, slug, rules_path, refresh=False, offline=False, search_fn=None, aliases_path=None):
     path = folder(root, slug)
     data = read(path / "spotify.json")
     validation.source(data)
@@ -109,12 +113,17 @@ def run(root, slug, rules_path, refresh=False, offline=False, search_fn=None):
     approvals = read(path / "approvals.json", {})
     history = read(path / "mapping-history.json", [])
     search_fn = search_fn or youtube.search
+    # Confirmed aliases apply only when the playlist's inventory ties names to Spotify Artist IDs.
+    artists = aliases.resolve(aliases_path or root / "data/artists/aliases.json", path / "artist-inventory.json", data)
+
+    def names(t):
+        return [a["names"] for a in artists[t["position"]]] if artists else None
 
     def persist():
         rows = []
         for t in data["tracks"]:
             entry = candidates["tracks"][str(t["position"])]
-            row = match(t, entry["candidates"], rules)
+            row = match(t, entry["candidates"], rules, names(t))
             if entry["search_status"] != "completed":
                 row.update(status="review", confidence="low", youtube_video_id=None, youtube_url=None,
                            source_type="unknown", reason="搜尋尚未完成：" + entry["search_status"])
@@ -133,34 +142,47 @@ def run(root, slug, rules_path, refresh=False, offline=False, search_fn=None):
             if len(video_tracks.get(row["youtube_video_id"], set())) > 1 and not row["approved"]:
                 row.update(status="review", confidence="medium", youtube_video_id=None, youtube_url=None,
                            source_type="unknown", reason="不同歌曲指向同一影片")
-        mapped = {"source_hash": source_hash, "rules_hash": digest(rules), "tracks": rows}
+        mapped = {"source_hash": source_hash, "rules_hash": digest(rules),
+                  "aliases_hash": digest(artists) if artists else None, "tracks": rows}
         validation.mapping(data, mapped)
         validation.candidates(data, candidates)
         write(path / "youtube-candidates.json", candidates)
         write(path / "youtube-mapping.json", mapped)
-        render(path, data, mapped)
+        render(path, data, mapped, candidates)
         return mapped
 
     persist()
     refreshed = set()
+
+    def search(query):
+        cache_key = digest({"query": query, "maxResults": 10, "type": "video", "version": 1})
+        if cache_key not in cache or (refresh and cache_key not in refreshed):
+            found = search_fn(query)
+            validation.schema(found, {"type": "array", "items": validation.CANDIDATE})
+            cache[cache_key] = {"query": query, "searched_at": now(), "candidates": found}
+            write(cache_path, cache)
+            refreshed.add(cache_key)
+        return cache[cache_key]
+
     for t in data["tracks"]:
         key = str(t["position"])
         entry = candidates["tracks"][key]
         if offline or (entry["search_status"] == "completed" and not refresh):
             continue
-        query = " ".join(t["artists"]) + " " + t["track_name"]
-        cache_key = digest({"query": query, "maxResults": 10, "type": "video", "version": 1})
+        wanted = aliases.queries(t, artists[t["position"]] if artists else None)
         try:
-            if cache_key not in cache or (refresh and cache_key not in refreshed):
-                found = search_fn(query)
-                validation.schema(found, {"type": "array", "items": validation.CANDIDATE})
-                cache[cache_key] = {"query": query, "searched_at": now(), "candidates": found}
-                write(cache_path, cache)
-                refreshed.add(cache_key)
+            result = dict(search(wanted[0]))
+            # Spend a second search on Spotify's original names only when the preferred
+            # names found nothing naming both the track and all its artists.
+            if len(wanted) > 1 and not any(all(text_match(t, c["title"], names(t))) for c in result["candidates"]):
+                extra = search(wanted[1])
+                seen = {c["video_id"] for c in result["candidates"]}
+                result["candidates"] = result["candidates"] + [c for c in extra["candidates"] if c["video_id"] not in seen]
+                result["fallback"] = {"query": extra["query"], "searched_at": extra["searched_at"]}
             previous = entry.get("history", [])
             if entry["search_status"] == "completed":
                 previous.append({k: v for k, v in entry.items() if k != "history"})
-            candidates["tracks"][key] = dict(cache[cache_key], search_status="completed", history=previous)
+            candidates["tracks"][key] = dict(result, search_status="completed", history=previous)
         except Exception:
             entry["search_status"] = "failed"
             persist()
@@ -173,7 +195,7 @@ def run(root, slug, rules_path, refresh=False, offline=False, search_fn=None):
     return mapped
 
 
-def approve(root, slug, position, video_id, source_type, note, rules_path):
+def approve(root, slug, position, video_id, source_type, note, rules_path, aliases_path=None):
     path = folder(root, slug)
     data = read(path / "spotify.json")
     validation.source(data)
@@ -194,4 +216,4 @@ def approve(root, slug, position, video_id, source_type, note, rules_path):
     prior = approvals.get(str(position))
     approvals[str(position)] = {"track_hash": digest(track), "selection": selection, "at": now(), "previous": prior}
     write(path / "approvals.json", approvals)
-    return run(root, slug, rules_path, offline=True)
+    return run(root, slug, rules_path, offline=True, aliases_path=aliases_path)

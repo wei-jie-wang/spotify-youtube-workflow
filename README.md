@@ -84,7 +84,20 @@ python -m unittest discover -s tests -v
 
 曲名、所有 Spotify 藝人與 featuring 文字需在標題完整對應；不同拼法、翻譯、混音名稱、標點及語言差異可能保守進入 review。偵測到 Live、Remix、Acoustic、Edit、Remaster、Cover 等版本差異會拒絕自動匹配。同優先度有多個高信心候選時也會 review。規則是啟發式文字比對，不分析影片聲音或畫面。
 
-每首歌使用一次基本查詢、最多 10 個候選；可能找不到實際存在的影片。YouTube 配額錯誤會停止並保存進度，之後 resume。尚未完成的搜尋標記 review / low，不會誤標 not_found。
+### 藝人別名
+
+Spotify API 可能回傳拼音或英文藝名（例如 `Zhang Yu Sheng`），與 YouTube 標題常用的名稱不同。若同時存在下列兩個檔案，搜尋與比對會套用已確認的別名；缺少任一個時維持 Spotify 原始名稱，CLI 會提示未套用。
+
+- `data/artists/aliases.json`：以 Spotify Artist ID 為鍵的別名表（可用 `--aliases` 指定其他路徑）。
+- `data/playlists/<slug>/artist-inventory.json`：此歌單每首曲目對應的 Artist ID，需與 `spotify.json` 的快照一致。
+
+只使用 `status` 為 `confirmed` 的 `confirmed_aliases`；`candidate_aliases`、`needs_review` 與 `source_only` 一律不使用。別名依 Artist ID 套用，同名但不同 ID 的藝人不會合併。Spotify 原始資料不會被改寫。
+
+- 搜尋：先以 `preferred_search_name` 查詢；只有當結果中沒有任何標題同時包含曲名與所有藝人時，才以 Spotify 原始名稱補搜一次並合併候選（多消耗一次配額）。兩次查詢記錄於 candidates 與 `review.md`。
+- 比對：標題出現原始名稱或任一已確認別名即視為該藝人吻合；`channels` 的 `artists` 也可填寫已確認別名。別名確認不等於官方頻道確認，頻道證據、版本與人工核准規則不變。
+- 修改別名表後執行 `review` 可離線重算比對；已完成的搜尋不會自動重搜，需要時使用 `--refresh`。清冊過期或未涵蓋曲目藝人時會明確報錯。`validate` / `validate-all` 也會檢查別名表與清冊。
+
+每首歌預設使用一次基本查詢、最多 10 個候選；可能找不到實際存在的影片。YouTube 配額錯誤會停止並保存進度，之後 resume。尚未完成的搜尋標記 review / low，不會誤標 not_found。
 
 Spotify 本機歌曲、不可用項目或 podcast 會明確中止匯入並標示位置，避免悄悄丟失曲目。匯入前後檢查 snapshot 與曲目總數。Spotify 匯入中斷會重新擷取；逐首 checkpoint 適用於 YouTube 搜尋。歌單更新後的差異同步不在 MVP：若來源已變動，使用不同 `--root` 保存新快照。
 
