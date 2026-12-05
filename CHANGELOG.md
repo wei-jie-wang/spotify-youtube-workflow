@@ -131,4 +131,5 @@
 - 本機 5 筆 commit 已推送至 `wei-jie-wang/spotify-youtube-workflow` 的 `main`（最新 `fc9b488`）。推送發生在切換 GitHub CLI 啟用帳號為 `wei-jie-wang` 的同時，並非由助理執行 `git push`；推測為編輯器的自動同步，未確認。推送後啟用帳號已切回 `vic-wj-wang`。
 - 推送後 GitHub Actions 失敗：`ubuntu-latest` 已是 Ubuntu 26.04，不再提供 Python 3.9，`setup-python` 步驟失敗，其餘組合被 fail-fast 取消；測試本身未執行。
 - 依使用者決定，CI 的 Ubuntu 固定為 `ubuntu-24.04` 以繼續驗證 Python 3.9，並關閉 fail-fast 讓每個組合各自回報。
-
+- 修正後的 CI 四個組合（Ubuntu 24.04／Windows × Python 3.9／3.12）全部通過。
+- 依使用者要求將 `actions/checkout` 由 v4 升至 v7、`actions/setup-python` 由 v5 升至 v7（皆為 2026-12-06 查得的最新主要版本，執行環境為 Node.js 24），消除 Node.js 20 淘汰警告。
