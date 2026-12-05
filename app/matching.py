@@ -39,19 +39,28 @@ def load_rules(path):
     return rules
 
 
-def text_match(track, title, names=None):
-    """Whether the title names the track and every credited artist (by any accepted name)."""
-    normalized = norm(title)
+TOPIC = " - Topic"
+
+
+def text_match(track, candidate, names=None):
+    """Whether the candidate names the track and every credited artist (by any accepted name).
+
+    Auto-generated Topic videos are titled with the song only and carry the artist in the
+    channel name, so there the channel name also counts towards naming the artists.
+    """
+    title = norm(candidate["title"])
+    channel = candidate["channel_title"]
+    credit = title + " " + norm(channel[:-len(TOPIC)]) if channel.endswith(TOPIC) else title
     groups = names or [[a] for a in track["artists"]]
-    return (contains(normalized, norm(track["track_name"])),
-            all(any(contains(normalized, norm(n)) for n in group) for group in groups))
+    return (contains(title, norm(track["track_name"])),
+            all(any(contains(credit, norm(n)) for n in group) for group in groups))
 
 
 def assess(track, candidate, rules, names=None):
     # names: per-artist accepted names (Spotify name plus confirmed aliases), in artist order.
     names = names or [[a] for a in track["artists"]]
     title = candidate["title"]
-    named, credited = text_match(track, title, names)
+    named, credited = text_match(track, candidate, names)
     reasons = []
     rejected = any(re.search(p, title, re.I) for p in rules["reject_patterns"])
     if rejected:
@@ -69,7 +78,7 @@ def assess(track, candidate, rules, names=None):
             rejected = True
     relation = rules["channels"].get(candidate["channel_id"], {})
     official = bool(relation) and bool({norm(n) for n in names[0]} & {norm(a) for a in relation["artists"]})
-    topic = candidate["channel_title"].endswith(" - Topic") or relation.get("kind") == "topic"
+    topic = candidate["channel_title"].endswith(TOPIC) or relation.get("kind") == "topic"
     source_type = "unknown"
     if topic:
         source_type = "topic_audio"

@@ -51,6 +51,7 @@ def main():
                 if mapped["aliases_hash"] is None:
                     print("未套用藝人別名：缺少別名表或此歌單的 artist-inventory.json，以 Spotify 原始名稱搜尋與比對。")
                 print(folder(root, args.slug) / "review.md")
+                print(folder(root, args.slug) / "dashboard.html")
             elif args.command == "approve":
                 if not args.note.strip():
                     raise ValueError("核准需提供審核說明")

@@ -69,6 +69,7 @@ python -m unittest discover -s tests -v
 - `youtube-candidates.json`：每首歌的 pending / completed / failed 搜尋狀態、候選及 refresh 歷史。
 - `youtube-mapping.json`、`youtube-mapping.md`：matched / review / not_found 與信心等級、判斷理由。
 - `review.md`：只列 review。not_found 可在 mapping 查看；它不是 API 失敗的代稱。
+- `dashboard.html`：進度追蹤網頁（各步驟進度、逐首搜尋與比對狀態、候選影片與判斷理由）。每次搜尋、重算或核准後自動更新，用瀏覽器開啟並重新整理即可；單一檔案、不載入外部資源。
 - `approvals.json`：人工核准、說明及前次決定，與自動判斷分離。
 - `mapping-history.json`：完成每次重算後保存的判斷快照。
 
@@ -80,7 +81,7 @@ python -m unittest discover -s tests -v
 
 編輯 `rules/youtube-matching.yaml`：影片類型優先序、排除模式、版本差異及 Topic 政策都集中於此。
 
-官方身分**不依標題或頻道名稱推定**。在 `channels` 登錄已確認的頻道 ID、artist / label / topic 類型、藝人名稱及證據 URL，才能自動 matched。初始名單為空，因此第一輪合理候選通常進入 review。Topic 名稱僅代表 audio 候選，仍需來源證據。加入可信頻道後使用 `review` 重算，不耗搜尋配額。
+官方身分**不依標題或頻道名稱推定**。在 `channels` 登錄已確認的頻道 ID、artist / label / topic 類型、藝人名稱及證據 URL，才能自動 matched。初始名單為空，因此第一輪合理候選通常進入 review。Topic 名稱僅代表 audio 候選，仍需來源證據。Topic 影片的標題通常只有曲名，因此頻道名稱為 `<藝人> - Topic` 時，頻道名稱中的藝人名也計入藝人比對；曲名仍須出現在標題，所有署名藝人仍須吻合。加入可信頻道後使用 `review` 重算，不耗搜尋配額。
 
 曲名、所有 Spotify 藝人與 featuring 文字需在標題完整對應；不同拼法、翻譯、混音名稱、標點及語言差異可能保守進入 review。偵測到 Live、Remix、Acoustic、Edit、Remaster、Cover 等版本差異會拒絕自動匹配。同優先度有多個高信心候選時也會 review。規則是啟發式文字比對，不分析影片聲音或畫面。
 

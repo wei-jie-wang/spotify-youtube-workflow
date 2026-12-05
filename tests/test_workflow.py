@@ -67,6 +67,29 @@ class MatchingTests(unittest.TestCase):
         self.rules["allow_topic_channel"] = False
         self.assertEqual(match(track(), [c], self.rules)["status"], "not_found")
 
+    def test_topic_channel_name_credits_artist(self):
+        # Topic uploads are titled with the song only; the artist is in the channel name.
+        c = dict(candidate("Song A"), channel_title="Artist A - Topic")
+        self.rules["channels"][CHANNEL]["kind"] = "topic"
+        result = match(track(), [c], self.rules)
+        self.assertEqual((result["status"], result["source_type"]), ("matched", "topic_audio"))
+        # An official video for the same song still outranks Topic audio.
+        official = "UC" + "b" * 22
+        self.rules["channels"][official] = {"kind": "artist", "artists": ["Artist A"], "evidence": "https://artist.example"}
+        video = dict(candidate(video="b" * 11), channel_id=official)
+        self.assertEqual(match(track(), [c, video], self.rules)["youtube_video_id"], "b" * 11)
+        # Other artists' Topic channels, and non-Topic channel names, do not credit the artist.
+        self.assertEqual(match(track(), [dict(c, channel_title="Artist B - Topic")], self.rules)["status"], "review")
+        self.assertEqual(match(track(), [dict(c, channel_title="Artist A")], self.rules)["status"], "review")
+        # Every credited artist is still required.
+        t = track()
+        t["artists"].append("Guest")
+        self.assertEqual(match(t, [c], self.rules)["status"], "review")
+        self.assertEqual(match(t, [dict(c, title="Song A (feat. Guest)")], self.rules)["status"], "matched")
+        # Without registered evidence a Topic channel is never matched automatically.
+        self.rules["channels"] = {}
+        self.assertEqual(match(track(), [c], self.rules)["status"], "review")
+
 
 class WorkflowTests(unittest.TestCase):
     def setUp(self):

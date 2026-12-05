@@ -8,7 +8,7 @@ if os.name == "nt":
     import msvcrt
 else:
     import fcntl
-from . import aliases, validation, youtube
+from . import aliases, dashboard, validation, youtube
 from .matching import load_rules, match, text_match
 from .storage import digest, read, write
 
@@ -149,6 +149,7 @@ def run(root, slug, rules_path, refresh=False, offline=False, search_fn=None, al
         write(path / "youtube-candidates.json", candidates)
         write(path / "youtube-mapping.json", mapped)
         render(path, data, mapped, candidates)
+        dashboard.render(path, data, mapped, candidates, artists, rules, approvals, now())
         return mapped
 
     persist()
@@ -174,7 +175,7 @@ def run(root, slug, rules_path, refresh=False, offline=False, search_fn=None, al
             result = dict(search(wanted[0]))
             # Spend a second search on Spotify's original names only when the preferred
             # names found nothing naming both the track and all its artists.
-            if len(wanted) > 1 and not any(all(text_match(t, c["title"], names(t))) for c in result["candidates"]):
+            if len(wanted) > 1 and not any(all(text_match(t, c, names(t))) for c in result["candidates"]):
                 extra = search(wanted[1])
                 seen = {c["video_id"] for c in result["candidates"]}
                 result["candidates"] = result["candidates"] + [c for c in extra["candidates"] if c["video_id"] not in seen]

@@ -70,6 +70,24 @@ class AliasTests(unittest.TestCase):
         self.assertNotIn("藝人或 featuring 資訊未完整吻合", mapped["tracks"][0]["assessments"][0]["reasons"])
         self.assertIn("Search: 張三 Song A", (folder(self.root, slug) / "review.md").read_text(encoding="utf-8"))
 
+    def test_dashboard_reports_progress_and_escapes_titles(self):
+        import json, re
+        data = source([track(), track(2, "Song B", "b" * 22)])
+        slug = self.prepare(data, [alias()], {ARTIST: [1, 2]})
+        def search(query):
+            if "Song B" in query:
+                raise RuntimeError("quota")
+            return [candidate("張三 Song A </script><script>alert(1)</script>")]
+        with self.assertRaises(RuntimeError):
+            run(self.root, slug, RULES, search_fn=search)
+        page = (folder(self.root, slug) / "dashboard.html").read_text(encoding="utf-8")
+        self.assertEqual(page.count("</script>"), 2)
+        shown = json.loads(re.search(r'<script id="data" type="application/json">(.*?)</script>', page, re.S).group(1))
+        self.assertEqual([t["search"] for t in shown["tracks"]], ["completed", "failed"])
+        self.assertEqual(shown["steps"][2]["value"], "1 / 2")
+        self.assertEqual(shown["tracks"][0]["artists"], "張三")
+        self.assertIn("alert(1)", shown["tracks"][0]["candidates"][0]["title"])
+
     def test_fallback_to_source_name_merges_and_resumes_from_cache(self):
         slug = self.prepare(source([track()]), [alias()], {ARTIST: [1]})
         calls = []
