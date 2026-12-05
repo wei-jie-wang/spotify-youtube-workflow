@@ -69,7 +69,7 @@ python -m unittest discover -s tests -v
 - `youtube-candidates.json`：每首歌的 pending / completed / failed 搜尋狀態、候選及 refresh 歷史。
 - `youtube-mapping.json`、`youtube-mapping.md`：matched / review / not_found 與信心等級、判斷理由。
 - `review.md`：只列 review。not_found 可在 mapping 查看；它不是 API 失敗的代稱。
-- `dashboard.html`：進度追蹤網頁（各步驟進度、逐首搜尋與比對狀態、候選影片與判斷理由）。每次搜尋、重算或核准後自動更新，用瀏覽器開啟並重新整理即可；單一檔案、不載入外部資源。
+- `dashboard.html`：進度追蹤網頁（搜尋進度環、各步驟狀態、依歌單順序的總覽格、逐首搜尋與比對狀態、候選影片縮圖與判斷理由）。每次搜尋、重算或核准後自動更新，用瀏覽器開啟並重新整理即可。單一檔案，歌單資料內嵌於頁面；外部請求只有兩種：向 YouTube 圖片主機（`i.ytimg.com`）載入候選影片縮圖，以及向 Google Fonts 載入標題字體 Dela Gothic One（離線時改用系統黑體）。
 - `approvals.json`：人工核准、說明及前次決定，與自動判斷分離。
 - `mapping-history.json`：完成每次重算後保存的判斷快照。
 

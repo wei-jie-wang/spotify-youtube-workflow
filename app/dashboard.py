@@ -8,109 +8,248 @@ PAGE = """<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&amp;display=swap">
 <title>進度追蹤</title>
 <style>
-:root { --bg:#f6f5f1; --card:#fff; --ink:#1d1d1b; --mute:#6b6a65; --line:#e2e0d8; --ok:#1f7a4d; --okbg:#e3f3ea;
-  --warn:#9a6200; --warnbg:#fbefd5; --bad:#a8322a; --badbg:#f9e3e0; --idle:#6b6a65; --idlebg:#ecebe5; --accent:#2b5fd9; }
-@media (prefers-color-scheme: dark) { :root { --bg:#161614; --card:#201f1c; --ink:#eceae3; --mute:#a09e96; --line:#35332e;
-  --ok:#6fd09c; --okbg:#173326; --warn:#e9b755; --warnbg:#3a2e12; --bad:#f08a80; --badbg:#3d1c19; --idle:#a09e96; --idlebg:#2b2a26; --accent:#8fb0ff; } }
-* { box-sizing:border-box; }
-body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.55 -apple-system,"PingFang TC","Noto Sans TC","Microsoft JhengHei",sans-serif; }
-main { max-width:1080px; margin:0 auto; padding:28px 16px 64px; }
-h1 { font-size:26px; margin:0 0 2px; } h2 { font-size:17px; margin:34px 0 12px; }
-.sub { color:var(--mute); font-size:13px; }
-.steps { display:grid; grid-template-columns:repeat(auto-fit,minmax(230px,1fr)); gap:12px; margin-top:20px; }
-.step { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px 16px; }
-.step .top { display:flex; justify-content:space-between; align-items:center; gap:8px; }
-.step .name { font-weight:600; } .step .big { font-size:24px; font-weight:700; margin:6px 0 2px; font-variant-numeric:tabular-nums; }
-.step .note { color:var(--mute); font-size:13px; }
-.tag { display:inline-block; padding:1px 9px; border-radius:99px; font-size:12px; font-weight:600; white-space:nowrap; }
-.done,.matched,.completed { color:var(--ok); background:var(--okbg); } .active,.review { color:var(--warn); background:var(--warnbg); }
-.failed,.not_found { color:var(--bad); background:var(--badbg); } .waiting,.pending { color:var(--idle); background:var(--idlebg); }
-.bar { display:flex; height:10px; border-radius:99px; overflow:hidden; background:var(--idlebg); margin-top:10px; }
-.bar i { display:block; height:100%; } .bar .b-ok { background:var(--ok); } .bar .b-warn { background:var(--warn); } .bar .b-bad { background:var(--bad); }
-.tools { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:10px; }
-.tools button, .tools input { font:inherit; color:inherit; background:var(--card); border:1px solid var(--line); border-radius:8px; padding:6px 12px; }
-.tools button { cursor:pointer; } .tools button.on { border-color:var(--accent); color:var(--accent); font-weight:600; }
-.tools input { flex:1; min-width:160px; }
-.wrap { background:var(--card); border:1px solid var(--line); border-radius:12px; overflow-x:auto; }
-table { width:100%; border-collapse:collapse; } th, td { text-align:left; padding:9px 12px; border-bottom:1px solid var(--line); vertical-align:top; }
-th { font-size:12px; color:var(--mute); font-weight:600; white-space:nowrap; } tr.row { cursor:pointer; } tr.row:hover { background:var(--idlebg); }
-td.n { color:var(--mute); font-variant-numeric:tabular-nums; width:1%; } .orig { color:var(--mute); font-size:12px; }
-a { color:var(--accent); } .detail td { background:var(--bg); } .cand { padding:7px 0; border-bottom:1px dashed var(--line); } .cand:last-child { border:0; }
-.cand .why { color:var(--mute); font-size:13px; } .empty { color:var(--mute); padding:18px; text-align:center; }
+/* Fashion-house editorial in black and white: a black masthead with an oversized serif title, a running
+   ticker, then white pages ruled with solid black hairlines. One world, no theme switch. */
+:root {
+  color-scheme:light;
+  --black:#0a0a0a; --white:#ffffff; --smoke:#f2f2f0; --ash:#8c8c8c; --fog:#d9d9d6; --blue:#2a4dff; --flame:#f23a12;
+  /* Display: Dela Gothic One (one weight, no italic) for the title, section heads and numerals. Everything else is a gothic sans. */
+  --display:"Dela Gothic One","PingFang TC","Noto Sans TC","Microsoft JhengHei",sans-serif;
+  --text:"PingFang TC","Noto Sans TC","Microsoft JhengHei","Helvetica Neue",Arial,sans-serif;
+}
+* { box-sizing:border-box; border-radius:0; }
+html { scroll-behavior:smooth; }
+body { margin:0; background:var(--white); color:var(--black); font:15px/1.6 var(--text); -webkit-font-smoothing:antialiased; }
+a { color:inherit; } em { font-style:normal; } :focus-visible { outline:2px solid var(--blue); outline-offset:3px; }
+.label { font-size:11px; font-weight:600; letter-spacing:.28em; text-transform:uppercase; }
+.wrap { max-width:1240px; margin:0 auto; padding:0 28px; }
+
+/* Masthead */
+.mast { background:var(--black); color:var(--white); }
+.mast .bar { display:flex; flex-wrap:wrap; justify-content:space-between; gap:6px 24px; padding:22px 0; border-bottom:1px solid rgba(255,255,255,.35); }
+.mast .bar span:last-child { color:var(--fog); letter-spacing:.12em; }
+h1 { font-family:var(--display); font-weight:400; font-size:clamp(72px,16vw,220px); line-height:1; letter-spacing:0; margin:.2em 0 .14em -.03em; }
+.deck { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:baseline; gap:8px 24px; padding:0 0 26px; border-bottom:4px double var(--white); }
+.deck em { font-family:var(--display); font-size:clamp(16px,2vw,24px); }
+.summary { display:grid; grid-template-columns:minmax(260px,360px) 1fr; }
+.gauge { padding:44px 40px 44px 0; display:grid; gap:28px; justify-items:center; align-content:center; border-right:1px solid rgba(255,255,255,.35); }
+.ring { position:relative; width:230px; height:230px; }
+.ring svg { width:100%; height:100%; transform:rotate(-90deg); }
+.ring circle { fill:none; } .ring .track { stroke:rgba(255,255,255,.28); stroke-width:1; }
+.ring .value { stroke:var(--white); stroke-width:5; transition:stroke-dashoffset 1.4s cubic-bezier(.2,.7,.1,1); }
+.ring .mid { position:absolute; inset:0; display:grid; place-content:center; text-align:center; }
+.ring .pct { font-family:var(--display); font-size:72px; line-height:1; font-variant-numeric:lining-nums tabular-nums; }
+.ring .pct sup { font-size:.32em; vertical-align:top; margin-left:2px; }
+.ring .cap { margin-top:12px; color:var(--fog); }
+.legend { width:100%; display:grid; gap:12px; }
+.stack { display:flex; height:6px; background:rgba(255,255,255,.2); } .stack i { display:block; }
+.legend ul { list-style:none; margin:0; padding:0; display:grid; grid-template-columns:1fr 1fr; gap:6px 22px; font-size:13px; }
+.legend li { display:flex; align-items:center; gap:9px; } .legend b { margin-left:auto; font-family:var(--display); font-weight:400; font-size:16px; font-variant-numeric:tabular-nums; }
+.dot { width:10px; height:10px; flex:none; }
+.mast .c-matched { background:var(--white); } .c-review { background:var(--blue); } .c-not_found { background:var(--flame); } .mast .c-pending { background:rgba(255,255,255,.3); }
+.steps { list-style:none; margin:0; padding:20px 0 20px 40px; display:grid; align-content:center; }
+.steps li { display:grid; grid-template-columns:56px 1fr auto; gap:4px 18px; align-items:baseline; padding:15px 0; border-bottom:1px solid rgba(255,255,255,.28); }
+.steps li:last-child { border-bottom:0; }
+.steps .no { font-family:var(--display); font-size:26px; line-height:1; color:var(--fog); }
+.steps .name { font-size:20px; font-weight:700; }
+.steps .state { margin-left:12px; padding:2px 8px; border:1px solid currentColor; font-size:10px; vertical-align:middle; }
+.steps .note { color:var(--fog); font-size:13px; }
+.steps .value { font-family:var(--display); font-size:26px; line-height:1; font-variant-numeric:tabular-nums; white-space:nowrap; text-align:right; }
+.s-done .no { color:var(--white); } .s-done .state { background:var(--white); color:var(--black); border-color:var(--white); }
+.s-active .state { color:var(--blue); } .s-waiting .state, .s-waiting .value { color:var(--ash); }
+
+/* Ticker */
+.ticker { overflow:hidden; border-bottom:1px solid var(--black); background:var(--white); }
+.ticker .run { display:inline-flex; white-space:nowrap; animation:run 60s linear infinite; padding:13px 0; }
+.ticker span { font-family:var(--display); font-size:18px; padding-right:.6em; }
+@keyframes run { to { transform:translateX(-50%); } }
+
+/* Sections */
+section.page { padding:64px 0 0; }
+.kicker { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:6px 24px; padding-bottom:14px; border-bottom:4px double var(--black); margin-bottom:26px; }
+h2 { font-family:var(--display); font-weight:400; font-size:clamp(28px,4vw,46px); line-height:1; margin:0; letter-spacing:-.01em; }
+h2 em { font-weight:400; }
+.cells { display:grid; grid-template-columns:repeat(auto-fill,minmax(18px,1fr)); gap:5px; }
+.cells button { aspect-ratio:1; border:1px solid var(--black); padding:0; cursor:pointer; transition:transform .15s ease; }
+.cells button:hover { transform:scale(1.45); position:relative; z-index:1; }
+.cells .c-matched { background:var(--black); } .cells .c-review { border-color:var(--blue); } .cells .c-not_found { border-color:var(--flame); }
+.cells .c-pending { background:var(--white); border-color:var(--fog); } .cells .c-failed { background:var(--white); border-color:var(--flame); }
+.key { display:flex; flex-wrap:wrap; gap:8px 26px; margin-top:18px; } .key span { display:flex; align-items:center; gap:9px; }
+.key i { width:12px; height:12px; border:1px solid var(--black); display:block; }
+.key .c-matched { background:var(--black); } .key .c-review { border-color:var(--blue); } .key .c-not_found { border-color:var(--flame); } .key .c-pending { background:var(--white); border-color:var(--fog); }
+
+/* Index */
+.tools { display:flex; flex-wrap:wrap; gap:6px 30px; align-items:flex-end; margin-bottom:8px; }
+.tools button { font:inherit; background:none; border:0; border-bottom:3px solid transparent; padding:8px 0; cursor:pointer; color:var(--ash); display:flex; gap:8px; align-items:baseline; }
+.tools button span { font-family:var(--display); font-size:14px; letter-spacing:0; }
+.tools button:hover { color:var(--black); } .tools button.on { color:var(--black); border-bottom-color:var(--black); }
+.tools input { flex:1; min-width:200px; font:inherit; border:0; border-bottom:1px solid var(--black); padding:8px 0; background:none; color:inherit; }
+.tools input::placeholder { color:var(--ash); letter-spacing:.08em; }
+.item { border-bottom:1px solid var(--black); scroll-margin-top:12px; }
+.head { width:100%; display:grid; grid-template-columns:84px 216px 1fr auto; gap:24px; align-items:center; padding:20px 0; background:none; border:0; color:inherit; font:inherit; text-align:left; cursor:pointer; }
+.serial { font-family:var(--display); font-size:28px; line-height:1; color:var(--ash); font-variant-numeric:tabular-nums; transition:color .3s ease; }
+.head:hover .serial, .item.open .serial { color:var(--black); }
+.thumb { position:relative; aspect-ratio:16/9; overflow:hidden; background:var(--smoke); display:grid; place-content:center; color:var(--fog); font-family:var(--display); font-size:30px; }
+.thumb img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; transition:transform .8s ease; }
+.head:hover .thumb img, .item.open .head .thumb img, .cand:hover .thumb img, .cand.pick .thumb img { transform:scale(1.04); }
+.thumb .badge { position:absolute; left:0; bottom:0; padding:3px 9px; background:var(--black); color:var(--white); font-family:var(--text); font-size:10px; }
+.song { min-width:0; }
+.song .title { font-weight:800; font-size:clamp(22px,2.6vw,30px); line-height:1.15; overflow-wrap:anywhere; }
+.song .artist { margin-top:6px; letter-spacing:.12em; font-size:13px; overflow-wrap:anywhere; } .song .artist small { color:var(--ash); letter-spacing:.04em; }
+.song .why { color:var(--ash); font-size:13px; margin-top:3px; overflow-wrap:anywhere; }
+.pill { padding:6px 14px; border:1px solid var(--black); white-space:nowrap; font-size:10px; }
+.p-matched { background:var(--black); color:var(--white); } .p-review { border-color:var(--blue); color:var(--blue); }
+.p-not_found, .p-failed { border-color:var(--flame); color:var(--flame); } .p-pending { border-color:var(--fog); color:var(--ash); }
+.detail { padding:6px 0 34px 108px; display:grid; gap:16px; }
+.query { color:var(--ash); }
+.cands { display:grid; grid-template-columns:repeat(auto-fill,minmax(220px,1fr)); gap:26px 20px; }
+.cand { display:grid; align-content:start; gap:10px; } .cand a { text-decoration:none; }
+.cand.pick .thumb { outline:3px solid var(--black); outline-offset:3px; }
+.cand .t { font-weight:700; font-size:17px; line-height:1.3; overflow-wrap:anywhere; display:block; }
+.cand .t:hover, .cand .ch:hover { text-decoration:underline; }
+.cand .ch { font-size:11px; letter-spacing:.14em; color:var(--ash); overflow-wrap:anywhere; display:block; margin-top:4px; }
+.chips { display:flex; flex-wrap:wrap; gap:5px; margin-top:8px; } .chip { font-size:11px; padding:1px 7px; border:1px solid var(--fog); color:var(--ash); }
+.chip.good { background:var(--black); border-color:var(--black); color:var(--white); } .chip.stop { border-color:var(--flame); color:var(--flame); }
+.empty { color:var(--ash); padding:48px 0; text-align:center; font-size:18px; }
+footer { margin-top:72px; background:var(--black); color:var(--fog); padding:26px 0; text-align:center; }
+@media (max-width:860px) {
+  .summary { grid-template-columns:1fr; } .gauge { padding:36px 0; border-right:0; border-bottom:1px solid rgba(255,255,255,.35); } .steps { padding-left:0; }
+  .steps li { grid-template-columns:44px 1fr; } .steps .value { grid-column:2; text-align:left; font-size:26px; }
+  .head { grid-template-columns:120px 1fr; gap:14px; } .serial { display:none; } .head .pill { grid-column:2; justify-self:start; } .detail { padding-left:0; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior:auto; } .ticker .run { animation:none; } .ring .value, .thumb img, .cells button { transition:none; } }
 </style>
 </head>
 <body>
-<main>
-<h1 id="title"></h1>
-<div class="sub" id="meta"></div>
-<div class="steps" id="steps"></div>
-<h2>逐首狀態</h2>
-<div class="tools" id="tools"></div>
-<div class="wrap"><table><thead><tr><th>#</th><th>藝人</th><th>歌曲</th><th>搜尋</th><th>比對</th><th>結果／原因</th></tr></thead><tbody id="rows"></tbody></table></div>
-</main>
+<div class="mast"><div class="wrap">
+  <div class="bar label"><span>Spotify — YouTube · The Playlist Index</span><span id="meta"></span></div>
+  <h1 id="title"></h1>
+  <div class="deck"><em id="deck"></em><span class="label">重新整理即為最新狀態</span></div>
+  <div class="summary">
+    <div class="gauge">
+      <div class="ring"><svg viewBox="0 0 120 120" aria-hidden="true"><circle class="track" cx="60" cy="60" r="56"/><circle class="value" id="arc" cx="60" cy="60" r="56"/></svg>
+        <div class="mid"><div><div class="pct" id="pct"></div><div class="cap label" id="cap"></div></div></div></div>
+      <div class="legend"><div class="stack" id="stack"></div><ul id="legend"></ul></div>
+    </div>
+    <ol class="steps" id="steps"></ol>
+  </div>
+</div></div>
+<div class="ticker" aria-hidden="true"><div class="run" id="run"></div></div>
+<div class="wrap">
+  <section class="page"><div class="kicker"><h2><em>The</em> Sequence</h2><span class="label">歌單順序總覽 · 每格一首 · 點選跳至該曲</span></div>
+    <div class="cells" id="cells"></div><div class="key label" id="key"></div></section>
+  <section class="page"><div class="kicker"><h2><em>The</em> Index</h2><span class="label">逐首狀態 · 點選展開候選影片</span></div>
+    <div class="tools label" id="tools"></div><div id="list"></div></section>
+</div>
+<footer class="label" id="foot"></footer>
 <script id="data" type="application/json">__DATA__</script>
 <script>
 const D = JSON.parse(document.getElementById('data').textContent);
-const LABEL = {done:'完成', active:'進行中', waiting:'尚未開始', matched:'已配對', review:'待審核', not_found:'找不到',
-  completed:'已搜尋', pending:'未搜尋', failed:'失敗'};
+const LABEL = {matched:'已配對', review:'待審核', not_found:'找不到', pending:'未搜尋', failed:'搜尋失敗'};
+const STATE = {done:'完成', active:'進行中', waiting:'未開始'};
+const state = t => t.search === 'completed' ? t.status : t.search;
+const pad = (n, w) => String(n).padStart(w, '0');
 function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
-function link(href, text) { const a = el('a', null, text); a.href = href; a.target = '_blank'; a.rel = 'noopener noreferrer'; return a; }
-document.title = D.playlist + ' — 進度追蹤';
-document.getElementById('title').textContent = D.playlist + ' — 進度追蹤';
-document.getElementById('meta').textContent = '共 ' + D.tracks.length + ' 首 · 更新於 ' + new Date(D.generated_at).toLocaleString('zh-TW') + ' · 重新整理頁面即可看到最新狀態';
-const steps = document.getElementById('steps');
-D.steps.forEach((s, i) => {
-  const box = el('div', 'step'), top = el('div', 'top');
-  top.append(el('span', 'name', (i + 1) + '. ' + s.name), el('span', 'tag ' + s.state, LABEL[s.state]));
-  box.append(top, el('div', 'big', s.value), el('div', 'note', s.note));
-  if (s.bar) { const bar = el('div', 'bar'); s.bar.forEach(([cls, n]) => { const part = el('i', 'b-' + cls); part.style.width = (100 * n / D.tracks.length) + '%'; bar.append(part); }); box.append(bar); }
-  steps.append(box);
+function link(href, text, cls) { const a = el('a', cls, text); a.href = href; a.target = '_blank'; a.rel = 'noopener noreferrer'; return a; }
+function thumb(id, fallback) {
+  const box = el('div', 'thumb', id ? null : fallback);
+  if (id) { const img = el('img'); img.loading = 'lazy'; img.alt = ''; img.referrerPolicy = 'no-referrer'; img.src = 'https://i.ytimg.com/vi/' + id + '/mqdefault.jpg'; img.onerror = () => { img.remove(); box.textContent = fallback; }; box.append(img); }
+  return box;
+}
+const total = D.tracks.length, count = k => D.tracks.filter(t => state(t) === k).length;
+const searched = D.tracks.filter(t => t.search === 'completed').length, updated = new Date(D.generated_at).toLocaleString('zh-TW');
+document.title = D.playlist + ' 進度追蹤';
+document.getElementById('title').textContent = D.playlist;
+document.getElementById('meta').textContent = '更新於 ' + updated;
+document.getElementById('deck').textContent = total + ' tracks, in their original order';
+document.getElementById('foot').textContent = D.playlist + ' · ' + total + ' tracks · ' + updated;
+
+// Ring: search progress. Stacked bar: what became of every track.
+const arc = document.getElementById('arc'), C = 2 * Math.PI * 56;
+arc.style.strokeDasharray = C; arc.style.strokeDashoffset = C;
+requestAnimationFrame(() => requestAnimationFrame(() => { arc.style.strokeDashoffset = C * (1 - searched / total); }));
+document.getElementById('pct').append(String(Math.round(100 * searched / total)), el('sup', null, '%'));
+document.getElementById('cap').textContent = '已搜尋 ' + searched + ' / ' + total;
+['matched', 'review', 'not_found', 'pending'].forEach(k => {
+  const n = k === 'pending' ? count('pending') + count('failed') : count(k), bar = el('i', 'c-' + k); bar.style.width = (100 * n / total) + '%';
+  document.getElementById('stack').append(bar);
+  const li = el('li'); li.append(el('span', 'dot c-' + k), el('span', null, LABEL[k]), el('b', null, n)); document.getElementById('legend').append(li);
+  const item = el('span'); item.append(el('i', 'c-' + k), document.createTextNode(LABEL[k] + ' ' + n)); document.getElementById('key').append(item);
 });
+D.steps.forEach((s, i) => {
+  const li = el('li', 's-' + s.state), body = el('div'), name = el('div', 'name', s.name);
+  name.append(el('span', 'state label', STATE[s.state])); body.append(name, el('div', 'note', s.note));
+  li.append(el('div', 'no', pad(i + 1, 2)), body, el('div', 'value', s.value));
+  document.getElementById('steps').append(li);
+});
+const line = [D.playlist, total + ' tracks', searched + ' searched', count('matched') + ' matched', count('review') + ' to review', 'Spotify → YouTube'];
+for (let i = 0; i < 2; i++) for (let j = 0; j < 4; j++) line.forEach(text => document.getElementById('run').append(el('span', null, text + ' —')));
+D.tracks.forEach(t => {
+  const b = el('button', 'c-' + state(t)); b.title = '#' + t.position + ' ' + t.track + '（' + LABEL[state(t)] + '）'; b.setAttribute('aria-label', b.title);
+  b.onclick = () => { filter = 'all'; query = ''; draw(); open(t.position); };
+  document.getElementById('cells').append(b);
+});
+
 let filter = 'all', query = '';
 const FILTERS = [['all', '全部'], ['matched', '已配對'], ['review', '待審核'], ['not_found', '找不到'], ['pending', '未搜尋']];
-const tools = document.getElementById('tools');
-function match(t, f) { return f === 'all' || (f === 'pending' ? t.search !== 'completed' : t.search === 'completed' && t.status === f); }
+const hit = (t, f) => f === 'all' || (f === 'pending' ? t.search !== 'completed' : state(t) === f);
 function draw() {
-  tools.replaceChildren();
+  const tools = document.getElementById('tools'); tools.replaceChildren();
   FILTERS.forEach(([key, text]) => {
-    const b = el('button', key === filter ? 'on' : '', text + ' ' + D.tracks.filter(t => match(t, key)).length);
+    const b = el('button', 'label' + (key === filter ? ' on' : ''), text); b.append(el('span', null, D.tracks.filter(t => hit(t, key)).length));
     b.onclick = () => { filter = key; draw(); }; tools.append(b);
   });
-  const input = el('input'); input.placeholder = '搜尋藝人或歌名'; input.value = query;
-  input.oninput = () => { query = input.value; rows(); }; tools.append(input);
-  rows();
+  const input = el('input'); input.id = 'q'; input.type = 'search'; input.placeholder = '搜尋藝人或歌名'; input.value = query;
+  input.oninput = () => { query = input.value; list(); }; tools.append(input);
+  list();
 }
-function rows() {
-  const body = document.getElementById('rows'); body.replaceChildren();
-  const q = query.trim().toLowerCase();
-  const shown = D.tracks.filter(t => match(t, filter) && (!q || (t.artists + ' ' + t.original + ' ' + t.track).toLowerCase().includes(q)));
-  if (!shown.length) { const tr = el('tr'), td = el('td', 'empty', '沒有符合的曲目'); td.colSpan = 6; tr.append(td); body.append(tr); return; }
-  shown.forEach(t => {
-    const tr = el('tr', 'row'), artist = el('td', null, t.artists);
-    if (t.original !== t.artists) artist.append(el('div', 'orig', t.original));
-    const result = el('td');
-    if (t.url) { result.append(link(t.url, t.source_type + (t.approved ? '（人工核准）' : ''))); } else { result.textContent = t.reason; }
-    const s = el('td'), m = el('td');
-    s.append(el('span', 'tag ' + t.search, LABEL[t.search]));
-    if (t.search === 'completed') m.append(el('span', 'tag ' + t.status, LABEL[t.status]));
-    tr.append(el('td', 'n', t.position), artist, el('td', null, t.track), s, m, result);
-    tr.onclick = () => {
-      if (tr.nextSibling && tr.nextSibling.className === 'detail') { tr.nextSibling.remove(); return; }
-      const d = el('tr', 'detail'), td = el('td'); td.colSpan = 6;
-      if (t.queries.length) td.append(el('div', 'sub', '查詢：' + t.queries.join(' ／ ')));
-      if (!t.candidates.length) td.append(el('div', 'sub', t.search === 'completed' ? '沒有候選影片' : '尚未搜尋'));
-      t.candidates.forEach(c => {
-        const box = el('div', 'cand'), head = el('div');
-        head.append(link('https://www.youtube.com/watch?v=' + c.video_id, c.title), document.createTextNode(' — '), link('https://www.youtube.com/channel/' + c.channel_id, c.channel));
-        box.append(head, el('div', 'why', c.reasons.length ? c.reasons.join('；') : '符合規則（' + c.source_type + '）'));
-        td.append(box);
-      });
-      d.append(td); tr.after(d);
-    };
-    body.append(tr);
+function detail(t) {
+  const d = el('div', 'detail');
+  if (t.queries.length) d.append(el('div', 'query label', '查詢 · ' + t.queries.join(' ／ ')));
+  if (!t.candidates.length) { d.append(el('div', 'query', t.search === 'completed' ? '這次搜尋沒有候選影片。' : '尚未搜尋，配額恢復後執行 resume。')); return d; }
+  const grid = el('div', 'cands');
+  t.candidates.forEach(c => {
+    const picked = t.url && t.url.endsWith(c.video_id), card = el('div', 'cand' + (picked ? ' pick' : '')), body = el('div'), chips = el('div', 'chips');
+    const shot = link('https://www.youtube.com/watch?v=' + c.video_id, null); shot.append(thumb(c.video_id, '—'));
+    if (picked) chips.append(el('span', 'chip good', t.approved ? '人工核准' : '已選用'));
+    if (!c.reasons.length && !picked) chips.append(el('span', 'chip good', '符合規則'));
+    c.reasons.forEach(r => chips.append(el('span', 'chip' + (c.rejected ? ' stop' : ''), r)));
+    body.append(link('https://www.youtube.com/watch?v=' + c.video_id, c.title, 't'), link('https://www.youtube.com/channel/' + c.channel_id, c.channel, 'ch'), chips);
+    card.append(shot, body); grid.append(card);
   });
+  d.append(grid); return d;
+}
+function list() {
+  const box = document.getElementById('list'); box.replaceChildren();
+  const q = query.trim().toLowerCase();
+  const shown = D.tracks.filter(t => hit(t, filter) && (!q || (t.artists + ' ' + t.original + ' ' + t.track).toLowerCase().includes(q)));
+  if (!shown.length) { box.append(el('div', 'empty', '沒有符合的曲目')); return; }
+  shown.forEach(t => {
+    const s = state(t), item = el('div', 'item'), head = el('button', 'head'), song = el('div', 'song'), artist = el('div', 'artist', t.artists);
+    item.id = 't' + t.position; head.type = 'button'; head.setAttribute('aria-expanded', 'false');
+    const shot = thumb(t.thumb, '—');
+    if (t.thumb && s !== 'matched') shot.append(el('span', 'badge label', '候選'));
+    if (t.artists !== t.original) artist.append(el('small', null, '　' + t.original));
+    song.append(el('div', 'title', t.track), artist);
+    song.append(el('div', 'why', s === 'matched' ? t.source_type.replace(/_/g, ' ') + (t.approved ? ' · 人工核准' : '') : s === 'pending' ? '等待搜尋' : t.reason + (t.candidates.length ? ' · ' + t.candidates.length + ' 個候選' : '')));
+    head.append(el('div', 'serial', pad(t.position, 3)), shot, song, el('span', 'pill label p-' + s, LABEL[s]));
+    head.onclick = () => {
+      const was = item.classList.toggle('open'); head.setAttribute('aria-expanded', String(was));
+      if (was) item.append(detail(t)); else item.lastChild.remove();
+    };
+    item.append(head); box.append(item);
+  });
+}
+function open(position) {
+  const item = document.getElementById('t' + position); if (!item) return;
+  if (!item.classList.contains('open')) item.firstChild.click();
+  item.scrollIntoView({block: 'start'});
 }
 draw();
 </script>
@@ -151,9 +290,11 @@ def build(data, mapped, candidates, artists, rules, approvals, generated_at):
             "artists": "、".join(a["search"] for a in artists[t["position"]]) if artists else "、".join(t["artists"]),
             "search": state, "status": row["status"], "reason": row["reason"], "url": row["youtube_url"],
             "source_type": row["source_type"], "approved": row["approved"],
+            # Thumbnail: the selected video, else the most plausible candidate still in play.
+            "thumb": row["youtube_video_id"] or next((c["video_id"] for c in shown if not c["rejected"]), None),
             "queries": [q for q in (entry.get("query"), entry.get("fallback", {}).get("query")) if q],
             "candidates": [{"video_id": c["video_id"], "title": c["title"], "channel": c["channel_title"], "channel_id": c["channel_id"],
-                            "source_type": c["source_type"], "reasons": c["reasons"]} for c in shown]})
+                            "source_type": c["source_type"], "reasons": c["reasons"], "rejected": c["rejected"]} for c in shown]})
     return {"playlist": data["playlist_name"], "generated_at": generated_at, "steps": steps, "tracks": tracks}
 
 
