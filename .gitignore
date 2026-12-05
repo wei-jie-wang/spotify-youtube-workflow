@@ -11,5 +11,6 @@ cache/
 data/
 
 .workflow.lock
+.DS_Store
 !examples/demo/data/
 !examples/demo/data/**
