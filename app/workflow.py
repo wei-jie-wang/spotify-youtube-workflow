@@ -75,6 +75,12 @@ def import_source(root, data):
     return slug
 
 
+def pool(entry):
+    """Search results plus videos a person supplied by URL (kept apart under "manual")."""
+    seen = {c["video_id"] for c in entry["candidates"]}
+    return entry["candidates"] + [c for c in entry.get("manual", []) if c["video_id"] not in seen]
+
+
 def render(path, data, mapped, candidates):
     lines = [f"# {md(data['playlist_name'])} — YouTube Mapping", "", "| # | Artist | Track | YouTube | Type | Status | Confidence |", "|---|---|---|---|---|---|---|"]
     review = [f"# {md(data['playlist_name'])} — Review", ""]
@@ -123,7 +129,7 @@ def run(root, slug, rules_path, refresh=False, offline=False, search_fn=None, al
         rows = []
         for t in data["tracks"]:
             entry = candidates["tracks"][str(t["position"])]
-            row = match(t, entry["candidates"], rules, names(t))
+            row = match(t, pool(entry), rules, names(t))
             if entry["search_status"] != "completed":
                 row.update(status="review", confidence="low", youtube_video_id=None, youtube_url=None,
                            source_type="unknown", reason="搜尋尚未完成：" + entry["search_status"])
@@ -149,7 +155,7 @@ def run(root, slug, rules_path, refresh=False, offline=False, search_fn=None, al
         write(path / "youtube-candidates.json", candidates)
         write(path / "youtube-mapping.json", mapped)
         render(path, data, mapped, candidates)
-        dashboard.render(path, data, mapped, candidates, artists, rules, approvals, now())
+        dashboard.render(path, data, mapped, candidates, artists, rules, now())
         return mapped
 
     persist()
@@ -182,8 +188,10 @@ def run(root, slug, rules_path, refresh=False, offline=False, search_fn=None, al
                 result["fallback"] = {"query": extra["query"], "searched_at": extra["searched_at"]}
             previous = entry.get("history", [])
             if entry["search_status"] == "completed":
-                previous.append({k: v for k, v in entry.items() if k != "history"})
+                previous.append({k: v for k, v in entry.items() if k not in ("history", "manual")})
             candidates["tracks"][key] = dict(result, search_status="completed", history=previous)
+            if entry.get("manual"):
+                candidates["tracks"][key]["manual"] = entry["manual"]
         except Exception:
             entry["search_status"] = "failed"
             persist()
@@ -205,7 +213,7 @@ def approve(root, slug, position, video_id, source_type, note, rules_path, alias
     doc = read(path / "youtube-candidates.json")
     validation.candidates(data, doc)
     entry = doc["tracks"][str(position)]
-    if not any(c["video_id"] == video_id for c in entry["candidates"]):
+    if not any(c["video_id"] == video_id for c in pool(entry)):
         raise ValueError("只能核准已保存的候選影片")
     track = data["tracks"][position - 1]
     selection = {"youtube_video_id": video_id, "youtube_url": "https://www.youtube.com/watch?v=" + video_id,
@@ -217,4 +225,23 @@ def approve(root, slug, position, video_id, source_type, note, rules_path, alias
     prior = approvals.get(str(position))
     approvals[str(position)] = {"track_hash": digest(track), "selection": selection, "at": now(), "previous": prior}
     write(path / "approvals.json", approvals)
+    return run(root, slug, rules_path, offline=True, aliases_path=aliases_path)
+
+
+def add_candidate(root, slug, position, video, rules_path, aliases_path=None):
+    """Record a video a person supplied by URL as a candidate. It still has to be approved."""
+    path = folder(root, slug)
+    data = read(path / "spotify.json")
+    validation.source(data)
+    if position < 1 or position > len(data["tracks"]):
+        raise ValueError("position 超出範圍")
+    validation.schema(video, validation.CANDIDATE)
+    doc = read(path / "youtube-candidates.json")
+    if doc is None:
+        raise ValueError("請先執行 map-youtube 或 review")
+    validation.candidates(data, doc)
+    entry = doc["tracks"][str(position)]
+    if not any(c["video_id"] == video["video_id"] for c in pool(entry)):
+        entry.setdefault("manual", []).append(dict(video, added_at=now()))
+        write(path / "youtube-candidates.json", doc)
     return run(root, slug, rules_path, offline=True, aliases_path=aliases_path)

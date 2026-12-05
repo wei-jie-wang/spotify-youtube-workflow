@@ -1,5 +1,6 @@
 """Self-contained progress page for one playlist. Derived output only: never read back."""
 import json
+import re
 
 from .storage import write
 
@@ -109,13 +110,23 @@ h2 em { font-weight:400; }
 .detail { padding:6px 0 34px 108px; display:grid; gap:16px; }
 .query { color:var(--ash); }
 .cands { display:grid; grid-template-columns:repeat(auto-fill,minmax(220px,1fr)); gap:26px 20px; }
-.cand { display:grid; align-content:start; gap:10px; } .cand a { text-decoration:none; }
+.cand { display:flex; flex-direction:column; gap:10px; } .cand a { text-decoration:none; }
+.cand .body { flex:1; display:flex; flex-direction:column; align-items:flex-start; } .cand .body .act, .cand .body .form { margin-top:auto; } .cand .form { width:100%; }
 .cand.pick .thumb { outline:3px solid var(--black); outline-offset:3px; }
 .cand .t { font-weight:700; font-size:17px; line-height:1.3; overflow-wrap:anywhere; display:block; }
 .cand .t:hover, .cand .ch:hover { text-decoration:underline; }
 .cand .ch { font-size:11px; letter-spacing:.14em; color:var(--ash); overflow-wrap:anywhere; display:block; margin-top:4px; }
-.chips { display:flex; flex-wrap:wrap; gap:5px; margin-top:8px; } .chip { font-size:11px; padding:1px 7px; border:1px solid var(--fog); color:var(--ash); }
+.chips { display:flex; flex-wrap:wrap; gap:5px; margin:8px 0 12px; } .chip { font-size:11px; padding:1px 7px; border:1px solid var(--fog); color:var(--ash); }
 .chip.good { background:var(--black); border-color:var(--black); color:var(--white); } .chip.stop { border-color:var(--flame); color:var(--flame); }
+.act { font:inherit; margin-top:10px; padding:8px 14px; background:var(--white); color:var(--black); border:1px solid var(--black); cursor:pointer; justify-self:start; }
+.act:hover, .act.go, .act.on { background:var(--black); color:var(--white); } .act.on { cursor:default; } .act:disabled { opacity:.45; cursor:default; }
+.form { display:grid; gap:8px; margin-top:10px; padding-top:10px; border-top:1px solid var(--black); }
+.form select, .form input, .add input { font:inherit; font-size:13px; width:100%; padding:7px 8px; border:1px solid var(--black); background:var(--white); color:var(--black); }
+.form .row { display:flex; gap:8px; } .form .act { margin-top:0; }
+.msg { font-size:12px; color:var(--flame); min-height:1em; overflow-wrap:anywhere; }
+.top { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px 24px; }
+.add { display:flex; flex-wrap:wrap; justify-content:flex-end; align-items:center; gap:8px; } .add input { width:min(320px,60vw); } .add .act { margin-top:0; white-space:nowrap; } .add .msg { flex-basis:100%; text-align:right; min-height:0; }
+.hint { color:var(--ash); font-size:13px; } .hint code { font-family:ui-monospace,Menlo,monospace; color:var(--black); }
 .empty { color:var(--ash); padding:48px 0; text-align:center; font-size:18px; }
 footer { margin-top:72px; background:var(--black); color:var(--fog); padding:26px 0; text-align:center; }
 @media (max-width:860px) {
@@ -130,7 +141,7 @@ footer { margin-top:72px; background:var(--black); color:var(--fog); padding:26p
 <div class="mast"><div class="wrap">
   <div class="bar label"><span>Spotify — YouTube · The Playlist Index</span><span id="meta"></span></div>
   <h1 id="title"></h1>
-  <div class="deck"><em id="deck"></em><span class="label">重新整理即為最新狀態</span></div>
+  <div class="deck"><em id="deck"></em><span class="label" id="mode">重新整理即為最新狀態</span></div>
   <div class="summary">
     <div class="gauge">
       <div class="ring"><svg viewBox="0 0 120 120" aria-hidden="true"><circle class="track" cx="60" cy="60" r="56"/><circle class="value" id="arc" cx="60" cy="60" r="56"/></svg>
@@ -154,6 +165,38 @@ const D = JSON.parse(document.getElementById('data').textContent);
 const LABEL = {matched:'已配對', review:'待審核', not_found:'找不到', pending:'未搜尋', failed:'搜尋失敗'};
 const STATE = {done:'完成', active:'進行中', waiting:'未開始'};
 const state = t => t.search === 'completed' ? t.status : t.search;
+// Review mode exists only when the local review server served this page and handed it a token.
+const API = window.REVIEW_TOKEN || null;
+async function post(path, body) {
+  const r = await fetch(path, {method: 'POST', headers: {'Content-Type': 'application/json', 'X-Review-Token': API}, body: JSON.stringify(body)});
+  const data = await r.json().catch(() => ({error: '伺服器回應異常'}));
+  if (!r.ok) throw new Error(data.error || '操作失敗');
+}
+function saved(position) { location.hash = 't' + position; location.reload(); }
+function send(button, msg, path, body, position) {
+  button.disabled = true; msg.textContent = '處理中…';
+  post(path, body).then(() => saved(position)).catch(e => { msg.textContent = e.message; button.disabled = false; });
+}
+function approveForm(t, c) {
+  const form = el('div', 'form'), kind = el('select'), note = el('input'), row = el('div', 'row'), ok = el('button', 'act go label', '確認核准'), cancel = el('button', 'act label', '取消'), msg = el('div', 'msg');
+  kind.id = 'kind-' + t.position + '-' + c.video_id; note.id = 'note-' + t.position + '-' + c.video_id; kind.setAttribute('aria-label', '影片類型'); note.setAttribute('aria-label', '審核說明');
+  D.kinds.forEach(([key, text]) => { const o = el('option', null, text); o.value = key; kind.append(o); }); kind.value = c.suggested;
+  note.type = 'text'; note.placeholder = '審核說明（必填）'; note.value = '已於審核網頁確認影片內容與版本';
+  ok.type = cancel.type = 'button';
+  ok.onclick = () => send(ok, msg, '/api/approve', {position: t.position, video_id: c.video_id, source_type: kind.value, note: note.value}, t.position);
+  cancel.onclick = () => form.replaceWith(approveButton(t, c));
+  row.append(ok, cancel); form.append(kind, note, row, msg); return form;
+}
+function approveButton(t, c) {
+  const b = el('button', 'act label', t.status === 'matched' ? '改用這支' : '選用這支'); b.type = 'button';
+  b.onclick = () => b.replaceWith(approveForm(t, c)); return b;
+}
+function addForm(t) {
+  const box = el('div', 'add'), url = el('input'), go = el('button', 'act go label', '加入'), msg = el('div', 'msg');
+  url.id = 'url-' + t.position; url.type = 'url'; url.placeholder = '沒有合適的？貼上 YouTube 網址'; url.setAttribute('aria-label', '貼上 YouTube 影片網址加入候選'); go.type = 'button';
+  go.onclick = () => send(go, msg, '/api/candidate', {position: t.position, url: url.value}, t.position);
+  box.append(url, go, msg); return box;
+}
 const pad = (n, w) => String(n).padStart(w, '0');
 function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
 function link(href, text, cls) { const a = el('a', cls, text); a.href = href; a.target = '_blank'; a.rel = 'noopener noreferrer'; return a; }
@@ -211,19 +254,25 @@ function draw() {
 }
 function detail(t) {
   const d = el('div', 'detail');
-  if (t.queries.length) d.append(el('div', 'query label', '查詢 · ' + t.queries.join(' ／ ')));
-  if (!t.candidates.length) { d.append(el('div', 'query', t.search === 'completed' ? '這次搜尋沒有候選影片。' : '尚未搜尋，配額恢復後執行 resume。')); return d; }
+  const top = el('div', 'top'); top.append(el('div', 'query label', t.queries.length ? '查詢 · ' + t.queries.join(' ／ ') : '尚未搜尋'));
+  if (API) top.append(addForm(t));
+  d.append(top);
+  if (!t.candidates.length) d.append(el('div', 'query', t.search === 'completed' ? '這次搜尋沒有候選影片。' : '配額恢復後執行 resume 即會搜尋。'));
   const grid = el('div', 'cands');
   t.candidates.forEach(c => {
-    const picked = t.url && t.url.endsWith(c.video_id), card = el('div', 'cand' + (picked ? ' pick' : '')), body = el('div'), chips = el('div', 'chips');
+    const picked = t.url && t.url.endsWith(c.video_id), card = el('div', 'cand' + (picked ? ' pick' : '')), body = el('div', 'body'), chips = el('div', 'chips');
     const shot = link('https://www.youtube.com/watch?v=' + c.video_id, null); shot.append(thumb(c.video_id, '—'));
-    if (picked) chips.append(el('span', 'chip good', t.approved ? '人工核准' : '已選用'));
+    if (c.manual) chips.append(el('span', 'chip', '手動加入'));
     if (!c.reasons.length && !picked) chips.append(el('span', 'chip good', '符合規則'));
     c.reasons.forEach(r => chips.append(el('span', 'chip' + (c.rejected ? ' stop' : ''), r)));
     body.append(link('https://www.youtube.com/watch?v=' + c.video_id, c.title, 't'), link('https://www.youtube.com/channel/' + c.channel_id, c.channel, 'ch'), chips);
+    if (picked) body.append(el('div', 'act on label', t.approved ? '已選用 · 人工核准' : '已選用'));
+    else if (API) body.append(approveButton(t, c));
     card.append(shot, body); grid.append(card);
   });
-  d.append(grid); return d;
+  if (t.candidates.length) d.append(grid);
+  if (!API) { const hint = el('div', 'hint', '要在網頁上審核或更換影片，請在專案目錄執行 '); hint.append(el('code', null, 'python -m app serve "' + D.slug + '"')); d.append(hint); }
+  return d;
 }
 function list() {
   const box = document.getElementById('list'); box.replaceChildren();
@@ -252,13 +301,29 @@ function open(position) {
   item.scrollIntoView({block: 'start'});
 }
 draw();
+if (API) document.getElementById('mode').textContent = '審核模式 · 展開曲目即可核准或更換影片';
+if (/^#t[0-9]+$/.test(location.hash)) open(Number(location.hash.slice(2)));
 </script>
 </body>
 </html>
 """
 
 
-def build(data, mapped, candidates, artists, rules, approvals, generated_at):
+KINDS = {"official_music_video": "官方 MV", "official_performance": "官方表演影片", "official_live": "官方現場演出",
+         "official_visualizer": "官方視覺化影片", "official_lyric_video": "官方歌詞影片", "official_audio": "官方音訊",
+         "artist_official_other": "藝人官方頻道其他影片", "label_official_other": "唱片公司官方頻道其他影片", "topic_audio": "Topic 自動產生音訊"}
+
+
+def suggest(candidate, rules):
+    """Starting point for the reviewer's type choice; the person decides."""
+    if candidate["source_type"] != "unknown":
+        return candidate["source_type"]
+    if candidate["channel_title"].endswith(" - Topic"):
+        return "topic_audio"
+    return next((kind for kind, pattern in rules["video_types"].items() if re.search(pattern, candidate["title"], re.I)), "artist_official_other")
+
+
+def build(slug, data, mapped, candidates, artists, rules, generated_at):
     total = len(data["tracks"])
     search = [candidates["tracks"][str(t["position"])]["search_status"] for t in data["tracks"]]
     done, failed = search.count("completed"), search.count("failed")
@@ -285,6 +350,7 @@ def build(data, mapped, candidates, artists, rules, approvals, generated_at):
     for t, row, state in zip(data["tracks"], mapped["tracks"], search):
         entry = candidates["tracks"][str(t["position"])]
         shown = sorted(row["assessments"], key=lambda c: (c["rejected"], len(c["reasons"])))
+        manual = {c["video_id"] for c in entry.get("manual", [])}
         tracks.append({
             "position": t["position"], "track": t["track_name"], "original": "、".join(t["artists"]),
             "artists": "、".join(a["search"] for a in artists[t["position"]]) if artists else "、".join(t["artists"]),
@@ -294,11 +360,13 @@ def build(data, mapped, candidates, artists, rules, approvals, generated_at):
             "thumb": row["youtube_video_id"] or next((c["video_id"] for c in shown if not c["rejected"]), None),
             "queries": [q for q in (entry.get("query"), entry.get("fallback", {}).get("query")) if q],
             "candidates": [{"video_id": c["video_id"], "title": c["title"], "channel": c["channel_title"], "channel_id": c["channel_id"],
-                            "source_type": c["source_type"], "reasons": c["reasons"], "rejected": c["rejected"]} for c in shown]})
-    return {"playlist": data["playlist_name"], "generated_at": generated_at, "steps": steps, "tracks": tracks}
+                            "source_type": c["source_type"], "reasons": c["reasons"], "rejected": c["rejected"],
+                            "suggested": suggest(c, rules), "manual": c["video_id"] in manual} for c in shown]})
+    return {"playlist": data["playlist_name"], "slug": slug, "generated_at": generated_at, "steps": steps, "tracks": tracks,
+            "kinds": [[kind, KINDS[kind]] for kind in rules["priority"]]}
 
 
 def render(path, *args):
     # Titles and channel names are untrusted: keep them inside JSON and out of the markup.
-    payload = json.dumps(build(*args), ensure_ascii=False).replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
+    payload = json.dumps(build(path.name, *args), ensure_ascii=False).replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
     write(path / "dashboard.html", PAGE.replace("__DATA__", payload))

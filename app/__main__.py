@@ -27,6 +27,10 @@ def main():
         command.add_argument("slug")
         if name in ("map-youtube", "resume"):
             command.add_argument("--refresh", action="store_true")
+    serving = sub.add_parser("serve", help="啟動本機審核網頁")
+    serving.add_argument("slug")
+    serving.add_argument("--port", type=int, default=8765)
+    serving.add_argument("--no-open", action="store_true", help="不自動開啟瀏覽器")
     sub.add_parser("validate-all")
     approval = sub.add_parser("approve")
     approval.add_argument("slug")
@@ -39,6 +43,19 @@ def main():
     load_env(root / ".env")
     alias_table = args.aliases or root / "data/artists/aliases.json"
     try:
+        if args.command == "serve":
+            from .server import create
+            server, _ = create(root, args.slug, args.rules, alias_table, args.port)
+            url = f"http://127.0.0.1:{server.server_port}/"
+            print(f"審核網頁：{url}（只接受本機連線；按 Ctrl-C 結束）", flush=True)
+            if not args.no_open:
+                import webbrowser
+                webbrowser.open(url)
+            try:
+                server.serve_forever()
+            except KeyboardInterrupt:
+                print("已結束。")
+            return 0
         with lock(root):
             if args.command == "login":
                 login(root)

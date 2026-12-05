@@ -71,3 +71,4 @@ def candidates(data, document):
         if entry["search_status"] not in ("pending", "completed", "failed"):
             raise ValueError("無效 search_status")
         schema(entry["candidates"], {"type": "array", "items": CANDIDATE})
+        schema(entry.get("manual", []), {"type": "array", "items": CANDIDATE})
