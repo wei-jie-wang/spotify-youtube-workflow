@@ -37,4 +37,20 @@ video_types:
 #   kind: artist  # artist, label, or topic
 #   artists: [Artist A]
 #   evidence: https://artist.example/youtube
-channels: {}
+# Label channels below: the label's own website links to the channel (checked 2026-12-05).
+# `artists` lists playlist artists with matching uploads on that channel; the label's own
+# upload is taken as the relationship evidence (user decision, 2026-12-05). Every video
+# still has to pass track, artist and version matching.
+channels:
+  UCPcF3KTqhD67ADkukx_OeDg:  # 滾石唱片 ROCK RECORDS
+    kind: label
+    artists: [張雨生, 羅大佑, 辛曉琪, 蘇慧倫, 陳昇, 李宗盛, 趙傳, 潘越雲, 杜德偉, 陳淑樺, 萬芳, 張艾嘉, 趙詠華, 周華健, 李麗芬, 黃霑, 新寶島康樂隊, 紅螞蟻合唱團]
+    evidence: https://www.rock.com.tw/rock/index
+  UCEsinqZjZ11w0T9ZvyKIr6A:  # 福茂唱片
+    kind: label
+    artists: [辛曉琪, 周慧敏]
+    evidence: https://www.lfmusic.com/default
+  UC7ovu6a8ydIbDy0fAKmoZ9A:  # 相信音樂 BinMusic
+    kind: label
+    artists: [蘇慧倫]
+    evidence: https://www.bin-music.com.tw/lander
