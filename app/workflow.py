@@ -117,6 +117,7 @@ def run(root, slug, rules_path, refresh=False, offline=False, search_fn=None, al
     cache_path = root / "cache/youtube-search.json"
     cache = read(cache_path, {})
     approvals = read(path / "approvals.json", {})
+    validation.schema(approvals, validation.APPROVALS)
     history = read(path / "mapping-history.json", [])
     search_fn = search_fn or youtube.search
     # Confirmed aliases apply only when the playlist's inventory ties names to Spotify Artist IDs.
@@ -204,7 +205,7 @@ def run(root, slug, rules_path, refresh=False, offline=False, search_fn=None, al
     return mapped
 
 
-def approve(root, slug, position, video_id, source_type, note, rules_path, aliases_path=None):
+def approve(root, slug, position, video_id, source_type, note, rules_path, aliases_path=None, reviewer=None):
     path = folder(root, slug)
     data = read(path / "spotify.json")
     validation.source(data)
@@ -224,6 +225,10 @@ def approve(root, slug, position, video_id, source_type, note, rules_path, alias
     approvals = read(path / "approvals.json", {})
     prior = approvals.get(str(position))
     approvals[str(position)] = {"track_hash": digest(track), "selection": selection, "at": now(), "previous": prior}
+    if reviewer:
+        # Who decided, when the decision came from someone else's exported review page.
+        approvals[str(position)]["reviewer"] = reviewer
+    validation.schema(approvals, validation.APPROVALS)
     write(path / "approvals.json", approvals)
     return run(root, slug, rules_path, offline=True, aliases_path=aliases_path)
 

@@ -72,6 +72,24 @@ python -m app serve "<playlist-slug>"
 
 服務只接受本機連線，寫入需帶有每次啟動產生的權杖；搜尋（`map-youtube` / `resume`）執行期間，審核操作會回報「另一個 workflow 正在執行」，稍後再試即可。直接用檔案開啟的 `dashboard.html` 為唯讀。
 
+### 讓其他人審核（加密的靜態頁）
+
+不架伺服器、不交出 YouTube 金鑰：匯出一個以密碼保護的單一 HTML 檔給審核者，審核者在自己的瀏覽器做決定後下載決定檔，擁有者再匯入。
+
+```bash
+# 匯出；互動輸入兩次密碼（至少 12 個字元）。腳本可改用環境變數 REVIEW_PASSWORD，密碼不接受命令列參數
+python -m app export-review "<playlist-slug>" --out /path/to/review-export
+
+# 匯入審核者的決定檔；先用 --dry-run 檢查（不寫入、不用配額）
+python -m app import-review "<playlist-slug>" review-decisions-XXXX.json --dry-run
+python -m app import-review "<playlist-slug>" review-decisions-XXXX.json
+```
+
+- `export-review` 產生 `<out>/index.html`。歌單資料以 PBKDF2-HMAC-SHA256（600,000 次）導出的金鑰經 AES-256-GCM 加密後內嵌；未輸入密碼時頁面原始碼不含歌名、藝人、影片標題、歌單名稱或 slug。匯出只讀取歌單資料夾，不改動任何檔案。需要 `cryptography` 套件（`pip install -e .` 會安裝）。
+- 頁面與密碼請分開交給審核者。審核者直接用瀏覽器開啟檔案、輸入密碼後，畫面與 `serve` 的審核模式相同：核准候選、改選已配對的曲目、貼 YouTube 網址提出清單外的影片（只檢查網址格式，由擁有者匯入時查證）。決定存在該瀏覽器的 localStorage（密碼不保存），可逐筆撤回；填寫審核者名稱後按「匯出決定檔」下載 JSON。頁面不發任何 API 請求，對外只載入縮圖與字體。
+- `import-review` 以 schema 驗證決定檔；Spotify 快照（`source_hash`）不同就整份拒絕，逐筆核對 position 與曲目 ID。清單內的影片直接核准；網址提出的影片先以 `videos.list` 查詢加入候選（1 單位配額）再核准。核准紀錄多一個 `reviewer` 欄位（名稱、`via: import-review`、`export_id`），本機核准沒有此欄位。
+- 該曲目已有影片不同的人工核准時預設略過，加 `--overwrite` 才覆寫（前次決定保留在 `previous`）；與既有核准相同的視為已套用。單筆失敗（影片不在候選池、配額 HTTP 429 等）不影響其他筆，結束時印出摘要；有失敗或略過時 exit code 為 1。重跑同一份檔案會從未完成的部分繼續。
+
 `--root /path/to/run` 可設定獨立資料目錄；`--rules /path/to/rules.yaml` 可指定規則。兩個全域選項放在子命令前。`.env` 讀取自 root；預設規則來自本專案。請以 editable install 使用此 MVP。
 
 ## 產出

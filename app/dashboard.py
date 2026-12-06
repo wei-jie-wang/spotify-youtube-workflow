@@ -160,30 +160,46 @@ footer { margin-top:72px; background:var(--black); color:var(--fog); padding:26p
 </div>
 <footer class="label" id="foot"></footer>
 <script id="data" type="application/json">__DATA__</script>
-<script>
-const D = JSON.parse(document.getElementById('data').textContent);
+__REMOTE__<script>
+// The page body is one function of the playlist data: a plain dashboard calls it at once, an exported review page after decrypting.
+function boot(D) {
 const LABEL = {matched:'已配對', review:'待審核', not_found:'找不到', pending:'未搜尋', failed:'搜尋失敗'};
 const STATE = {done:'完成', active:'進行中', waiting:'未開始'};
 const state = t => t.search === 'completed' ? t.status : t.search;
-// Review mode exists only when the local review server served this page and handed it a token.
-const API = window.REVIEW_TOKEN || null;
-async function post(path, body) {
-  const r = await fetch(path, {method: 'POST', headers: {'Content-Type': 'application/json', 'X-Review-Token': API}, body: JSON.stringify(body)});
-  const data = await r.json().catch(() => ({error: '伺服器回應異常'}));
-  if (!r.ok) throw new Error(data.error || '操作失敗');
+// Review mode needs somewhere to send decisions: the local review server (it hands the page a token), or the
+// exported page's offline store (REVIEW_SINK). Without either the page is read-only.
+const SINK = window.REVIEW_SINK || (window.REVIEW_TOKEN ? serverSink(window.REVIEW_TOKEN) : null);
+const pend = t => SINK && SINK.pending ? SINK.pending(t.position) : null;
+function serverSink(token) {
+  async function post(path, body) {
+    const r = await fetch(path, {method: 'POST', headers: {'Content-Type': 'application/json', 'X-Review-Token': token}, body: JSON.stringify(body)});
+    const data = await r.json().catch(() => ({error: '伺服器回應異常'}));
+    if (!r.ok) throw new Error(data.error || '操作失敗');
+  }
+  return {
+    approve: (t, c, kind, note) => post('/api/approve', {position: t.position, video_id: c.video_id, source_type: kind, note: note}),
+    candidate: (t, url) => post('/api/candidate', {position: t.position, url: url}),
+  };
 }
-function saved(position) { location.hash = 't' + position; location.reload(); }
-function send(button, msg, path, body, position) {
+function saved(position) {
+  // The server rewrote the dashboard, so reload it; an offline decision only needs the list redrawn.
+  if (SINK.offline) { draw(); open(position); return; }
+  location.hash = 't' + position; location.reload();
+}
+function send(button, msg, action, position) {
   button.disabled = true; msg.textContent = '處理中…';
-  post(path, body).then(() => saved(position)).catch(e => { msg.textContent = e.message; button.disabled = false; });
+  Promise.resolve().then(action).then(() => saved(position)).catch(e => { msg.textContent = e.message; button.disabled = false; });
+}
+function kindSelect(id, value) {
+  const kind = el('select'); kind.id = id; kind.setAttribute('aria-label', '影片類型');
+  D.kinds.forEach(([key, text]) => { const o = el('option', null, text); o.value = key; kind.append(o); }); kind.value = value; return kind;
 }
 function approveForm(t, c) {
-  const form = el('div', 'form'), kind = el('select'), note = el('input'), row = el('div', 'row'), ok = el('button', 'act go label', '確認核准'), cancel = el('button', 'act label', '取消'), msg = el('div', 'msg');
-  kind.id = 'kind-' + t.position + '-' + c.video_id; note.id = 'note-' + t.position + '-' + c.video_id; kind.setAttribute('aria-label', '影片類型'); note.setAttribute('aria-label', '審核說明');
-  D.kinds.forEach(([key, text]) => { const o = el('option', null, text); o.value = key; kind.append(o); }); kind.value = c.suggested;
+  const form = el('div', 'form'), kind = kindSelect('kind-' + t.position + '-' + c.video_id, c.suggested), note = el('input'), row = el('div', 'row'), ok = el('button', 'act go label', SINK.offline ? '記下決定' : '確認核准'), cancel = el('button', 'act label', '取消'), msg = el('div', 'msg');
+  note.id = 'note-' + t.position + '-' + c.video_id; note.setAttribute('aria-label', '審核說明');
   note.type = 'text'; note.placeholder = '審核說明（必填）'; note.value = '已於審核網頁確認影片內容與版本';
   ok.type = cancel.type = 'button';
-  ok.onclick = () => send(ok, msg, '/api/approve', {position: t.position, video_id: c.video_id, source_type: kind.value, note: note.value}, t.position);
+  ok.onclick = () => send(ok, msg, () => SINK.approve(t, c, kind.value, note.value), t.position);
   cancel.onclick = () => form.replaceWith(approveButton(t, c));
   row.append(ok, cancel); form.append(kind, note, row, msg); return form;
 }
@@ -194,8 +210,16 @@ function approveButton(t, c) {
 function addForm(t) {
   const box = el('div', 'add'), url = el('input'), go = el('button', 'act go label', '加入'), msg = el('div', 'msg');
   url.id = 'url-' + t.position; url.type = 'url'; url.placeholder = '沒有合適的？貼上 YouTube 網址'; url.setAttribute('aria-label', '貼上 YouTube 影片網址加入候選'); go.type = 'button';
-  go.onclick = () => send(go, msg, '/api/candidate', {position: t.position, url: url.value}, t.position);
-  box.append(url, go, msg); return box;
+  if (!SINK.offline) {
+    go.onclick = () => send(go, msg, () => SINK.candidate(t, url.value), t.position);
+    box.append(url, go, msg); return box;
+  }
+  // Offline the page cannot look the video up, so the reviewer types and explains it now; the owner's import checks it.
+  const kind = kindSelect('kind-url-' + t.position, 'official_music_video'), note = el('input');
+  note.id = 'note-url-' + t.position; note.type = 'text'; note.placeholder = '審核說明（必填）'; note.setAttribute('aria-label', '審核說明');
+  go.textContent = '提出這支';
+  go.onclick = () => send(go, msg, () => SINK.candidate(t, url.value, kind.value, note.value), t.position);
+  box.append(url, kind, note, go, el('div', 'hint', '只檢查網址格式；影片標題與頻道將由擁有者匯入時查證。'), msg); return box;
 }
 const pad = (n, w) => String(n).padStart(w, '0');
 function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
@@ -255,23 +279,32 @@ function draw() {
 function detail(t) {
   const d = el('div', 'detail');
   const top = el('div', 'top'); top.append(el('div', 'query label', t.queries.length ? '查詢 · ' + t.queries.join(' ／ ') : '尚未搜尋'));
-  if (API) top.append(addForm(t));
+  if (SINK) top.append(addForm(t));
   d.append(top);
-  if (!t.candidates.length) d.append(el('div', 'query', t.search === 'completed' ? '這次搜尋沒有候選影片。' : '配額恢復後執行 resume 即會搜尋。'));
+  const p = pend(t), shown = t.candidates.slice();
+  // A video the reviewer supplied by URL has no title yet; show it as its own card until the owner imports it.
+  if (p && !shown.some(c => c.video_id === p.video_id)) shown.push({video_id: p.video_id, title: 'YouTube 影片 ' + p.video_id, channel: '待擁有者匯入時查證', channel_id: null, reasons: [], supplied: true});
+  if (!shown.length) d.append(el('div', 'query', t.search === 'completed' ? '這次搜尋沒有候選影片。' : '配額恢復後執行 resume 即會搜尋。'));
   const grid = el('div', 'cands');
-  t.candidates.forEach(c => {
-    const picked = t.url && t.url.endsWith(c.video_id), card = el('div', 'cand' + (picked ? ' pick' : '')), body = el('div', 'body'), chips = el('div', 'chips');
+  shown.forEach(c => {
+    const current = t.url && t.url.endsWith(c.video_id), mine = p && p.video_id === c.video_id, picked = p ? mine : current;
+    const card = el('div', 'cand' + (picked ? ' pick' : '')), body = el('div', 'body'), chips = el('div', 'chips');
     const shot = link('https://www.youtube.com/watch?v=' + c.video_id, null); shot.append(thumb(c.video_id, '—'));
     if (c.manual) chips.append(el('span', 'chip', '手動加入'));
-    if (!c.reasons.length && !picked) chips.append(el('span', 'chip good', '符合規則'));
+    if (c.supplied) chips.append(el('span', 'chip', '網址提出 · 匯入時查證'));
+    if (!c.reasons.length && !picked && !c.supplied) chips.append(el('span', 'chip good', '符合規則'));
     c.reasons.forEach(r => chips.append(el('span', 'chip' + (c.rejected ? ' stop' : ''), r)));
-    body.append(link('https://www.youtube.com/watch?v=' + c.video_id, c.title, 't'), link('https://www.youtube.com/channel/' + c.channel_id, c.channel, 'ch'), chips);
-    if (picked) body.append(el('div', 'act on label', t.approved ? '已選用 · 人工核准' : '已選用'));
-    else if (API) body.append(approveButton(t, c));
+    body.append(link('https://www.youtube.com/watch?v=' + c.video_id, c.title, 't'), c.channel_id ? link('https://www.youtube.com/channel/' + c.channel_id, c.channel, 'ch') : el('span', 'ch', c.channel), chips);
+    if (mine) {
+      const undo = el('button', 'act label', '撤回'); undo.type = 'button';
+      undo.onclick = () => { SINK.revoke(t.position); saved(t.position); };
+      body.append(el('div', 'act on label', '待匯出 · ' + (D.kinds.find(k => k[0] === p.source_type) || [, p.source_type])[1]), el('div', 'hint', p.note), undo);
+    } else if (current) body.append(el('div', 'act on label', t.approved ? '已選用 · 人工核准' : '已選用'));
+    else if (SINK) body.append(approveButton(t, c));
     card.append(shot, body); grid.append(card);
   });
-  if (t.candidates.length) d.append(grid);
-  if (!API) { const hint = el('div', 'hint', '要在網頁上審核或更換影片，請在專案目錄執行 '); hint.append(el('code', null, 'python -m app serve "' + D.slug + '"')); d.append(hint); }
+  if (shown.length) d.append(grid);
+  if (!SINK) { const hint = el('div', 'hint', '要在網頁上審核或更換影片，請在專案目錄執行 '); hint.append(el('code', null, 'python -m app serve "' + D.slug + '"')); d.append(hint); }
   return d;
 }
 function list() {
@@ -287,6 +320,7 @@ function list() {
     if (t.artists !== t.original) artist.append(el('small', null, '　' + t.original));
     song.append(el('div', 'title', t.track), artist);
     song.append(el('div', 'why', s === 'matched' ? t.source_type.replace(/_/g, ' ') + (t.approved ? ' · 人工核准' : '') : s === 'pending' ? '等待搜尋' : t.reason + (t.candidates.length ? ' · ' + t.candidates.length + ' 個候選' : '')));
+    if (pend(t)) { item.classList.add('queued'); song.append(el('div', 'why queued label', '待匯出的決定')); }
     head.append(el('div', 'serial', pad(t.position, 3)), shot, song, el('span', 'pill label p-' + s, LABEL[s]));
     head.onclick = () => {
       const was = item.classList.toggle('open'); head.setAttribute('aria-expanded', String(was));
@@ -301,8 +335,11 @@ function open(position) {
   item.scrollIntoView({block: 'start'});
 }
 draw();
-if (API) document.getElementById('mode').textContent = '審核模式 · 展開曲目即可核准或更換影片';
+if (SINK) document.getElementById('mode').textContent = SINK.mode || '審核模式 · 展開曲目即可核准或更換影片';
 if (/^#t[0-9]+$/.test(location.hash)) open(Number(location.hash.slice(2)));
+return {draw: draw, open: open};
+}
+if (window.UNSEAL) window.UNSEAL(boot); else boot(JSON.parse(document.getElementById('data').textContent));
 </script>
 </body>
 </html>
@@ -352,7 +389,7 @@ def build(slug, data, mapped, candidates, artists, rules, generated_at):
         shown = sorted(row["assessments"], key=lambda c: (c["rejected"], len(c["reasons"])))
         manual = {c["video_id"] for c in entry.get("manual", [])}
         tracks.append({
-            "position": t["position"], "track": t["track_name"], "original": "、".join(t["artists"]),
+            "position": t["position"], "spotify_track_id": t["spotify_track_id"], "track": t["track_name"], "original": "、".join(t["artists"]),
             "artists": "、".join(a["search"] for a in artists[t["position"]]) if artists else "、".join(t["artists"]),
             "search": state, "status": row["status"], "reason": row["reason"], "url": row["youtube_url"],
             "source_type": row["source_type"], "approved": row["approved"],
@@ -366,7 +403,15 @@ def build(slug, data, mapped, candidates, artists, rules, generated_at):
             "kinds": [[kind, KINDS[kind]] for kind in rules["priority"]]}
 
 
-def render(path, *args):
+def embed(value):
     # Titles and channel names are untrusted: keep them inside JSON and out of the markup.
-    payload = json.dumps(build(path.name, *args), ensure_ascii=False).replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
-    write(path / "dashboard.html", PAGE.replace("__DATA__", payload))
+    return json.dumps(value, ensure_ascii=False).replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
+
+
+def page(payload, remote=""):
+    # Insert the extra markup first so text inside the data can never be taken for the placeholder.
+    return PAGE.replace("__REMOTE__", remote).replace("__DATA__", payload)
+
+
+def render(path, *args):
+    write(path / "dashboard.html", page(embed(build(path.name, *args))))

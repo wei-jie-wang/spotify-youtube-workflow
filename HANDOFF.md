@@ -43,7 +43,7 @@
 
 | 檔案 | 職責 |
 |---|---|
-| `app/__main__.py` | CLI：`login`、`import-spotify`、`map-youtube`、`resume`、`review`、`approve`、`serve`、`validate`、`validate-all` |
+| `app/__main__.py` | CLI：`login`、`import-spotify`、`map-youtube`、`resume`、`review`、`approve`、`serve`、`export-review`、`import-review`、`validate`、`validate-all` |
 | `app/spotify.py` | PKCE OAuth、token 刷新、分頁讀取、快照檢查 |
 | `app/youtube.py` | 搜尋（每次最多 10 個候選）、以網址查單一影片 |
 | `app/aliases.py` | 依 Spotify Artist ID 解析每首曲目各藝人的可用名稱與搜尋名稱 |
@@ -51,9 +51,10 @@
 | `app/workflow.py` | 匯入、逐首 checkpoint、搜尋快取、人工核准、手動候選、報表與歷史、程序鎖 |
 | `app/dashboard.py` | 產生進度網頁 `dashboard.html` |
 | `app/server.py` | 本機審核服務（`serve`） |
+| `app/remote.py` | 給其他人審核：加密靜態頁匯出（`export-review`）與決定檔匯入（`import-review`） |
 | `app/storage.py`、`app/validation.py`、`app/api.py` | 原子寫入與 hash、資料驗證、HTTP 重試（錯誤訊息不含 API key） |
 | `rules/youtube-matching.yaml` | 類型優先序、排除與版本模式、Topic 政策、已登錄的官方頻道 |
-| `tests/` | 34 項離線測試 |
+| `tests/` | 43 項離線測試 |
 | `examples/demo/` | 合成示範資料，不是真實歌單 |
 
 ## 資料位置（皆不納入 Git）
@@ -124,6 +125,10 @@ python3 -m venv .venv
 - 搜尋執行期間，審核操作會回報「另一個 workflow 正在執行」，等搜尋結束即可。
 - 直接以檔案開啟的 `dashboard.html` 是唯讀的。
 - 核准的寫入邏輯有測試涵蓋，但截至本文件更新時，還沒有人在瀏覽器裡實際送出過核准。第一筆請留意是否正常。
+
+### 讓其他人審核
+
+`export-review` 匯出以密碼保護的單一 HTML（AES-256-GCM，WebCrypto 解密），審核者在瀏覽器做決定、下載決定檔；擁有者先 `import-review --dry-run` 檢查，再正式匯入。頁面與密碼要分開傳遞。詳見 README。截至 2026-12-06 只以無頭瀏覽器驗證過，尚無真人使用，也還沒有對真實資料做過非 dry-run 的匯入。
 
 ## 使用者已確認的決定
 

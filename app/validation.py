@@ -21,6 +21,24 @@ CANDIDATE = {"type": "object", "required": ["video_id", "title", "channel_id", "
     "video_id": {"type": "string", "pattern": "^[A-Za-z0-9_-]{11}$"}, "title": TEXT,
     "channel_id": {"type": "string", "pattern": "^UC[A-Za-z0-9_-]{22}$"}, "channel_title": TEXT}}
 
+SELECTION = {"type": "object", "required": ["youtube_video_id", "youtube_url", "source_type", "status", "confidence", "reason"],
+             "properties": {"youtube_video_id": {"type": "string", "pattern": "^[A-Za-z0-9_-]{11}$"}, "source_type": {"enum": TYPES}}}
+# approvals.json: one human decision per position. "reviewer" is present only for decisions applied by import-review.
+APPROVALS = {"type": "object", "additionalProperties": {
+    "type": "object", "required": ["track_hash", "selection", "at"],
+    "properties": {"track_hash": {"type": "string"}, "selection": SELECTION, "at": TEXT, "previous": {"type": ["object", "null"]},
+                   "reviewer": {"type": "object", "required": ["name", "via", "export_id"], "additionalProperties": False,
+                                "properties": {"name": TEXT, "via": {"enum": ["import-review"]}, "export_id": TEXT}}}}}
+# The file an exported review page downloads.
+DECISIONS = {"type": "object", "required": ["export_id", "source_hash", "reviewer", "exported_at", "decisions"], "properties": {
+    "export_id": {"type": "string", "pattern": "^[A-Za-z0-9_-]{8,64}$"}, "source_hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "reviewer": dict(TEXT, maxLength=100), "exported_at": TEXT,
+    "decisions": {"type": "array", "items": {
+        "type": "object", "required": ["position", "spotify_track_id", "video_id", "source_type", "note", "supplied"], "additionalProperties": False,
+        "properties": {"position": {"type": "integer", "minimum": 1}, "spotify_track_id": {"type": "string", "pattern": "^[A-Za-z0-9]{22}$"},
+                       "video_id": {"type": "string", "pattern": "^[A-Za-z0-9_-]{11}$"}, "source_type": {"enum": [t for t in TYPES if t != "unknown"]},
+                       "note": dict(TEXT, maxLength=500), "supplied": {"type": "boolean"}}}}}}
+
 
 def schema(value, specification):
     errors = sorted(Draft202012Validator(specification).iter_errors(value), key=lambda e: str(e.path))

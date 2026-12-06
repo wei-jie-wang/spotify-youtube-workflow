@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "spotify-youtube-workflow"
 version = "0.1.0"
 requires-python = ">=3.9"
-dependencies = ["PyYAML>=6,<7", "jsonschema>=4.18,<5"]
+dependencies = ["PyYAML>=6,<7", "jsonschema>=4.18,<5", "cryptography>=42"]
 
 [tool.setuptools]
 packages = ["app"]

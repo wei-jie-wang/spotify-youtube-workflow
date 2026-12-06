@@ -1,4 +1,5 @@
 import argparse
+import os
 from pathlib import Path
 import sys
 from . import aliases, validation
@@ -32,6 +33,14 @@ def main():
     serving.add_argument("--port", type=int, default=8765)
     serving.add_argument("--no-open", action="store_true", help="不自動開啟瀏覽器")
     sub.add_parser("validate-all")
+    exporting = sub.add_parser("export-review", help="匯出以密碼保護的靜態審核頁給其他人")
+    exporting.add_argument("slug")
+    exporting.add_argument("--out", type=Path, required=True, help="輸出目錄；寫入其中的 index.html")
+    importing = sub.add_parser("import-review", help="匯入審核者的決定檔")
+    importing.add_argument("slug")
+    importing.add_argument("file", type=Path)
+    importing.add_argument("--overwrite", action="store_true", help="覆寫影片不同的既有人工核准")
+    importing.add_argument("--dry-run", action="store_true", help="只檢查並印出摘要，不寫入、不使用配額")
     approval = sub.add_parser("approve")
     approval.add_argument("slug")
     approval.add_argument("position", type=int)
@@ -69,6 +78,29 @@ def main():
                     print("未套用藝人別名：缺少別名表或此歌單的 artist-inventory.json，以 Spotify 原始名稱搜尋與比對。")
                 print(folder(root, args.slug) / "review.md")
                 print(folder(root, args.slug) / "dashboard.html")
+            elif args.command == "export-review":
+                from . import remote
+                password = os.environ.get("REVIEW_PASSWORD")
+                if password is None:
+                    import getpass
+                    password = getpass.getpass("審核頁密碼（至少 12 個字元）：")
+                    remote.check_password(password)
+                    if getpass.getpass("再輸入一次：") != password:
+                        raise ValueError("兩次輸入的密碼不同")
+                target, export_id = remote.export(root, args.slug, args.rules, args.out.resolve(), password, alias_table)
+                print(f"審核頁已匯出：{target}")
+                print(f"export_id：{export_id}。請把頁面與密碼分開交給審核者；審核者匯出的決定檔用 import-review 匯入。")
+            elif args.command == "import-review":
+                from . import remote
+                results = remote.import_review(root, args.slug, args.file, args.rules, alias_table, args.overwrite, args.dry_run)
+                names = {"applied": "將套用" if args.dry_run else "套用", "same": "已相同", "skipped": "略過衝突", "failed": "失敗"}
+                if args.dry_run:
+                    print("dry-run：只檢查，未寫入任何檔案、未使用配額。")
+                print(" / ".join(f"{names[k]} {sum(r[0] == k for r in results)} 筆" for k in names))
+                for outcome, position, message in results:
+                    if outcome in ("skipped", "failed") or (args.dry_run and outcome == "applied"):
+                        print(f"{names[outcome]} #{position}：{message}")
+                return 1 if any(r[0] in ("skipped", "failed") for r in results) else 0
             elif args.command == "approve":
                 if not args.note.strip():
                     raise ValueError("核准需提供審核說明")

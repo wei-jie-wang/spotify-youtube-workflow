@@ -133,3 +133,10 @@
 - 依使用者決定，CI 的 Ubuntu 固定為 `ubuntu-24.04` 以繼續驗證 Python 3.9，並關閉 fail-fast 讓每個組合各自回報。
 - 修正後的 CI 四個組合（Ubuntu 24.04／Windows × Python 3.9／3.12）全部通過。
 - 依使用者要求將 `actions/checkout` 由 v4 升至 v7、`actions/setup-python` 由 v5 升至 v7（皆為 2026-12-06 查得的最新主要版本，執行環境為 Node.js 24），消除 Node.js 20 淘汰警告。
+
+### 讓其他人審核：加密靜態頁與決定檔匯入（已實作）
+
+- 新增 `export-review`：產生單一 `index.html`，歌單資料以 PBKDF2-HMAC-SHA256（600,000 次、16 bytes 隨機 salt）導出 256-bit 金鑰、AES-256-GCM（12 bytes 隨機 nonce）加密後內嵌，瀏覽器以 WebCrypto 解密。密碼只能互動輸入兩次或由環境變數 `REVIEW_PASSWORD` 提供，至少 12 個字元，不寫入任何檔案或輸出。匯出內容帶 `export_id`、`source_hash` 與匯出時間；匯出為唯讀操作。新增相依套件 `cryptography`（僅匯出時載入）。
+- 審核頁沿用 `dashboard.py` 的同一份頁面：頁面腳本改為 `boot(D)`，「送出決定」抽成本機 API 與離線兩種實作；一般 `dashboard.html` 與 `serve` 的審核模式行為不變。離線模式的決定存於 localStorage（以 `export_id` 為鍵），列表標示「待匯出的決定」並可撤回；貼網址時在瀏覽器端依 `youtube.video_id` 的規則檢查格式。審核者名稱必填才能匯出決定檔。密碼畫面與匯出列沿用黑白編輯式風格。
+- 新增 `import-review`：以 jsonschema 驗證決定檔，快照不同整份拒絕，逐筆核對曲目 ID；網址提出的影片先 `add_candidate` 再核准。衝突預設略過（`--overwrite` 覆寫），相同者視為已套用，單筆失敗不中斷，`--dry-run` 不寫入、不用配額。`approvals.json` 的匯入紀錄新增 `reviewer`（名稱、`via`、`export_id`），並新增 approvals 的 schema 驗證。
+- 驗證：43 項離線測試通過（新增 9 項，`tests/test_remote_review.py`）。以 Node.js 的 WebCrypto 用頁面相同參數解密真實歌單的匯出檔；以無頭 Chrome 實際操作匯出頁（錯誤密碼、解密、核准、貼網址、撤回、重新整理後決定仍在、下載決定檔），對外請求只有 Google Fonts 與 `i.ytimg.com`；對下載的決定檔執行 `import-review --dry-run` 正常。一般進度頁與 `serve` 審核模式也以無頭 Chrome（示範資料副本）確認可用。尚未對真實資料做實際匯入，也尚未由其他人實際使用。
