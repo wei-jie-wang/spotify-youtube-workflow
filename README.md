@@ -67,7 +67,7 @@ python -m app serve "<playlist-slug>"
 
 啟動本機審核網頁（預設 `http://127.0.0.1:8765/`，`--port` 可更換，Ctrl-C 結束）。展開任一首曲目即可：
 
-- 核准某個候選影片，或把已配對的曲目改用另一支；需選擇影片類型並填寫審核說明。決定寫入 `approvals.json`，與 `approve` 指令相同，先前的決定會保留在 `previous`。
+- 核准某個候選影片，或把已配對的曲目改用另一支；需填寫審核說明；影片類型由系統依標題與頻道判定後記錄，審核者不需選擇。決定寫入 `approvals.json`，與 `approve` 指令相同，先前的決定會保留在 `previous`。
 - 清單裡沒有合適影片時，貼上 YouTube 影片網址加入候選（以 `videos.list` 查詢標題與頻道，每次 1 單位配額），再照一般方式核准。這類影片保存在 candidates 的 `manual`，與搜尋結果分開，`--refresh` 不會清掉。
 
 服務只接受本機連線，寫入需帶有每次啟動產生的權杖；搜尋（`map-youtube` / `resume`）執行期間，審核操作會回報「另一個 workflow 正在執行」，稍後再試即可。直接用檔案開啟的 `dashboard.html` 為唯讀。

@@ -32,7 +32,6 @@ REMOTE = """<style>
 .seal .note { color:var(--fog); font-size:13px; }
 .seal .msg { font-size:13px; }
 .queued .serial { color:var(--blue); } .why.queued { color:var(--blue); margin-top:8px; }
-.add select { font:inherit; font-size:13px; padding:7px 8px; border:1px solid var(--black); background:var(--white); color:var(--black); }
 .add .hint { flex-basis:100%; text-align:right; font-size:12px; }
 .outbox { position:sticky; bottom:0; z-index:5; background:var(--black); color:var(--white); border-top:4px double var(--white); }
 .outbox .wrap { display:flex; flex-wrap:wrap; align-items:center; gap:10px 22px; padding:14px 28px; }
@@ -121,8 +120,10 @@ function offlineSink(D) {
   };
   function decide(t, videoIdValue, kind, note, supplied) {
     if (!note || !note.trim()) throw new Error('核准需提供審核說明');
-    if (!D.kinds.some(k => k[0] === kind)) throw new Error('請選擇影片類型');
-    store.decisions[t.position] = {position: t.position, spotify_track_id: t.spotify_track_id, video_id: videoIdValue, source_type: kind, note: note.trim().slice(0, 500), supplied: supplied};
+    // A video supplied by URL carries no type: the owner's import works it out once the video has been looked up.
+    const decision = {position: t.position, spotify_track_id: t.spotify_track_id, video_id: videoIdValue, note: note.trim().slice(0, 500), supplied: supplied};
+    if (kind) decision.source_type = kind;
+    store.decisions[t.position] = decision;
     save();
   }
   return {
@@ -130,10 +131,11 @@ function offlineSink(D) {
     mode: '離線審核 · 決定留在此瀏覽器，完成後匯出決定檔',
     pending: position => store.decisions[position] || null,
     approve: (t, c, kind, note) => decide(t, c.video_id, kind, note, false),
-    candidate: (t, url, kind, note) => {
+    candidate: (t, url, note) => {
       const found = videoId(url);
       if (!found) throw new Error('請提供 YouTube 影片網址，例如 https://www.youtube.com/watch?v=...');
-      decide(t, found, kind, note, !t.candidates.some(c => c.video_id === found));
+      const listed = t.candidates.find(c => c.video_id === found);
+      decide(t, found, listed ? listed.suggested : null, note, !listed);
     },
     revoke: position => { delete store.decisions[position]; save(); },
     attach: () => { document.body.append(bar); count(); },
@@ -242,7 +244,7 @@ def import_review(root, slug, file, rules_path, aliases_path=None, overwrite=Fal
             existing = read(path / "approvals.json", {}).get(str(position))
             if existing:
                 chosen = existing["selection"]
-                if (chosen["youtube_video_id"], chosen["source_type"], chosen["reason"]) == (video, d["source_type"], note):
+                if (chosen["youtube_video_id"], chosen["reason"]) == (video, note) and d.get("source_type") in (None, chosen["source_type"]):
                     results.append(("same", position, video))
                     continue
                 if chosen["youtube_video_id"] != video and not overwrite:
@@ -262,7 +264,12 @@ def import_review(root, slug, file, rules_path, aliases_path=None, overwrite=Fal
                 continue
             if not listed:
                 add_candidate(root, slug, position, video_fn(youtube.video_id(video)), rules_path, aliases_path)
-            approve(root, slug, position, video, d["source_type"], note, rules_path, aliases_path, reviewer=reviewer)
+            kind = d.get("source_type")
+            if kind is None:
+                # The reviewer was not asked for a type; take the one worked out from the title and channel.
+                rows = read(path / "youtube-mapping.json")["tracks"][position - 1]["assessments"]
+                kind = dashboard.suggest(next(c for c in rows if c["video_id"] == video), load_rules(rules_path))
+            approve(root, slug, position, video, kind, note, rules_path, aliases_path, reviewer=reviewer)
             results.append(("applied", position, video))
         except (ValueError, APIError, OSError, KeyError, TypeError) as error:
             results.append(("failed", position, str(error)))

@@ -121,7 +121,7 @@ h2 em { font-weight:400; }
 .act { font:inherit; margin-top:10px; padding:8px 14px; background:var(--white); color:var(--black); border:1px solid var(--black); cursor:pointer; justify-self:start; }
 .act:hover, .act.go, .act.on { background:var(--black); color:var(--white); } .act.on { cursor:default; } .act:disabled { opacity:.45; cursor:default; }
 .form { display:grid; gap:8px; margin-top:10px; padding-top:10px; border-top:1px solid var(--black); }
-.form select, .form input, .add input { font:inherit; font-size:13px; width:100%; padding:7px 8px; border:1px solid var(--black); background:var(--white); color:var(--black); }
+.form input, .add input { font:inherit; font-size:13px; width:100%; padding:7px 8px; border:1px solid var(--black); background:var(--white); color:var(--black); }
 .form .row { display:flex; gap:8px; } .form .act { margin-top:0; }
 .msg { font-size:12px; color:var(--flame); min-height:1em; overflow-wrap:anywhere; }
 .top { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px 24px; }
@@ -194,18 +194,15 @@ function send(button, msg, action, position) {
   button.disabled = true; msg.textContent = '處理中…';
   Promise.resolve().then(action).then(() => saved(position)).catch(e => { msg.textContent = e.message; button.disabled = false; });
 }
-function kindSelect(id, value) {
-  const kind = el('select'); kind.id = id; kind.setAttribute('aria-label', '影片類型');
-  D.kinds.forEach(([key, text]) => { const o = el('option', null, text); o.value = key; kind.append(o); }); kind.value = value; return kind;
-}
 function approveForm(t, c) {
-  const form = el('div', 'form'), kind = kindSelect('kind-' + t.position + '-' + c.video_id, c.suggested), note = el('input'), row = el('div', 'row'), ok = el('button', 'act go label', SINK.offline ? '記下決定' : '確認核准'), cancel = el('button', 'act label', '取消'), msg = el('div', 'msg');
+  // The reviewer is not asked for a video type: the one worked out from the title and channel is recorded.
+  const form = el('div', 'form'), note = el('input'), row = el('div', 'row'), ok = el('button', 'act go label', SINK.offline ? '記下決定' : '確認核准'), cancel = el('button', 'act label', '取消'), msg = el('div', 'msg');
   note.id = 'note-' + t.position + '-' + c.video_id; note.setAttribute('aria-label', '審核說明');
   note.type = 'text'; note.placeholder = '審核說明（必填）'; note.value = '已於審核網頁確認影片內容與版本';
   ok.type = cancel.type = 'button';
-  ok.onclick = () => send(ok, msg, () => SINK.approve(t, c, kind.value, note.value), t.position);
+  ok.onclick = () => send(ok, msg, () => SINK.approve(t, c, c.suggested, note.value), t.position);
   cancel.onclick = () => form.replaceWith(approveButton(t, c));
-  row.append(ok, cancel); form.append(kind, note, row, msg); return form;
+  row.append(ok, cancel); form.append(note, row, msg); return form;
 }
 function approveButton(t, c) {
   const b = el('button', 'act label', t.status === 'matched' ? '改用這支' : '選用這支'); b.type = 'button';
@@ -218,12 +215,12 @@ function addForm(t) {
     go.onclick = () => send(go, msg, () => SINK.candidate(t, url.value), t.position);
     box.append(url, go, msg); return box;
   }
-  // Offline the page cannot look the video up, so the reviewer types and explains it now; the owner's import checks it.
-  const kind = kindSelect('kind-url-' + t.position, 'official_music_video'), note = el('input');
+  // Offline the page cannot look the video up, so the reviewer explains it now; the owner's import checks and types it.
+  const note = el('input');
   note.id = 'note-url-' + t.position; note.type = 'text'; note.placeholder = '審核說明（必填）'; note.setAttribute('aria-label', '審核說明');
   go.textContent = '提出這支';
-  go.onclick = () => send(go, msg, () => SINK.candidate(t, url.value, kind.value, note.value), t.position);
-  box.append(url, kind, note, go, el('div', 'hint', '只檢查網址格式；影片標題與頻道將由擁有者匯入時查證。'), msg); return box;
+  go.onclick = () => send(go, msg, () => SINK.candidate(t, url.value, note.value), t.position);
+  box.append(url, note, go, el('div', 'hint', '只檢查網址格式；影片標題與頻道將由擁有者匯入時查證。'), msg); return box;
 }
 const pad = (n, w) => String(n).padStart(w, '0');
 function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
@@ -302,7 +299,7 @@ function detail(t) {
     if (mine) {
       const undo = el('button', 'act label', '撤回'); undo.type = 'button';
       undo.onclick = () => { SINK.revoke(t.position); saved(t.position); };
-      body.append(el('div', 'act on label', '待匯出 · ' + (D.kinds.find(k => k[0] === p.source_type) || [, p.source_type])[1]), el('div', 'hint', p.note), undo);
+      body.append(el('div', 'act on label', '待匯出'), el('div', 'hint', p.note), undo);
     } else if (current) body.append(el('div', 'act on label', t.approved ? '已選用 · 人工核准' : '已選用'));
     else if (SINK) body.append(approveButton(t, c));
     card.append(shot, body); grid.append(card);

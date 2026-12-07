@@ -34,7 +34,7 @@ DECISIONS = {"type": "object", "required": ["export_id", "source_hash", "reviewe
     "export_id": {"type": "string", "pattern": "^[A-Za-z0-9_-]{8,64}$"}, "source_hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
     "reviewer": dict(TEXT, maxLength=100), "exported_at": TEXT,
     "decisions": {"type": "array", "items": {
-        "type": "object", "required": ["position", "spotify_track_id", "video_id", "source_type", "note", "supplied"], "additionalProperties": False,
+        "type": "object", "required": ["position", "spotify_track_id", "video_id", "note", "supplied"], "additionalProperties": False,
         "properties": {"position": {"type": "integer", "minimum": 1}, "spotify_track_id": {"type": "string", "pattern": "^[A-Za-z0-9]{22}$"},
                        "video_id": {"type": "string", "pattern": "^[A-Za-z0-9_-]{11}$"}, "source_type": {"enum": [t for t in TYPES if t != "unknown"]},
                        "note": dict(TEXT, maxLength=500), "supplied": {"type": "boolean"}}}}}}

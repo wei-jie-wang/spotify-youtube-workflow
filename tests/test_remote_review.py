@@ -130,6 +130,16 @@ class RemoteReviewTests(unittest.TestCase):
         self.assertEqual([o[0] for o in outcomes], ["applied", "applied"])
         self.assertEqual(before, self.snapshot())
 
+    def test_supplied_video_without_a_type_gets_one_on_import(self):
+        item = self.decision(2, "s" * 11, supplied=True)
+        del item["source_type"]
+        file = self.decisions([item])
+        lookup = lambda identity: candidate("Quiet Harbor (Official Audio)", identity)
+        self.assertEqual(remote.import_review(self.root, self.slug, file, RULES, video_fn=lookup), [("applied", 2, "s" * 11)])
+        self.assertEqual(read(self.path / "approvals.json")["2"]["selection"]["source_type"], "official_audio")
+        # Running the same file again changes nothing.
+        self.assertEqual(remote.import_review(self.root, self.slug, file, RULES, video_fn=lookup), [("same", 2, "s" * 11)])
+
     def test_supplied_video_goes_through_add_candidate(self):
         file = self.decisions([self.decision(2, "s" * 11, supplied=True)])
         calls = []
