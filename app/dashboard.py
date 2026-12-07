@@ -127,6 +127,7 @@ h2 em { font-weight:400; }
 .top { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px 24px; }
 .add { display:flex; flex-wrap:wrap; justify-content:flex-end; align-items:center; gap:8px; } .add input { width:min(320px,60vw); } .add .act { margin-top:0; white-space:nowrap; } .add .msg { flex-basis:100%; text-align:right; min-height:0; }
 .hint { color:var(--ash); font-size:13px; } .hint code { font-family:ui-monospace,Menlo,monospace; color:var(--black); }
+.byhand { margin-top:36px; padding:14px 0; border-top:4px double var(--black); border-bottom:1px solid var(--black); color:var(--flame); font-size:14px; }
 .empty { color:var(--ash); padding:48px 0; text-align:center; font-size:18px; }
 footer { margin-top:72px; background:var(--black); color:var(--fog); padding:26px 0; text-align:center; }
 @media (max-width:860px) {
@@ -165,7 +166,10 @@ __REMOTE__<script>
 function boot(D) {
 const LABEL = {matched:'已配對', review:'待審核', not_found:'找不到', pending:'未搜尋', failed:'搜尋失敗'};
 const STATE = {done:'完成', active:'進行中', waiting:'未開始'};
-const state = t => t.search === 'completed' ? t.status : t.search;
+// A track a person settled by hand counts as matched even if its search never ran.
+const state = t => t.search === 'completed' || t.status === 'matched' ? t.status : t.search;
+// Not searched and not settled: these are listed last and have to be filled in by hand.
+const manual = t => t.search !== 'completed' && t.status !== 'matched';
 // Review mode needs somewhere to send decisions: the local review server (it hands the page a token), or the
 // exported page's offline store (REVIEW_SINK). Without either the page is read-only.
 const SINK = window.REVIEW_SINK || (window.REVIEW_TOKEN ? serverSink(window.REVIEW_TOKEN) : null);
@@ -265,7 +269,7 @@ D.tracks.forEach(t => {
 
 let filter = 'all', query = '';
 const FILTERS = [['all', '全部'], ['matched', '已配對'], ['review', '待審核'], ['not_found', '找不到'], ['pending', '未搜尋']];
-const hit = (t, f) => f === 'all' || (f === 'pending' ? t.search !== 'completed' : state(t) === f);
+const hit = (t, f) => f === 'all' || (f === 'pending' ? manual(t) : state(t) === f);
 function draw() {
   const tools = document.getElementById('tools'); tools.replaceChildren();
   FILTERS.forEach(([key, text]) => {
@@ -284,7 +288,7 @@ function detail(t) {
   const p = pend(t), shown = t.candidates.slice();
   // A video the reviewer supplied by URL has no title yet; show it as its own card until the owner imports it.
   if (p && !shown.some(c => c.video_id === p.video_id)) shown.push({video_id: p.video_id, title: 'YouTube 影片 ' + p.video_id, channel: '待擁有者匯入時查證', channel_id: null, reasons: [], supplied: true});
-  if (!shown.length) d.append(el('div', 'query', t.search === 'completed' ? '這次搜尋沒有候選影片。' : '配額恢復後執行 resume 即會搜尋。'));
+  if (!shown.length) d.append(el('div', 'query', t.search === 'completed' ? '這次搜尋沒有候選影片。' : '這首尚未搜尋，請手動更新：貼上 YouTube 網址後核准。'));
   const grid = el('div', 'cands');
   shown.forEach(c => {
     const current = t.url && t.url.endsWith(c.video_id), mine = p && p.video_id === c.video_id, picked = p ? mine : current;
@@ -312,14 +316,14 @@ function list() {
   const q = query.trim().toLowerCase();
   const shown = D.tracks.filter(t => hit(t, filter) && (!q || (t.artists + ' ' + t.original + ' ' + t.track).toLowerCase().includes(q)));
   if (!shown.length) { box.append(el('div', 'empty', '沒有符合的曲目')); return; }
-  shown.forEach(t => {
+  const row = t => {
     const s = state(t), item = el('div', 'item'), head = el('button', 'head'), song = el('div', 'song'), artist = el('div', 'artist', t.artists);
     item.id = 't' + t.position; head.type = 'button'; head.setAttribute('aria-expanded', 'false');
     const shot = thumb(t.thumb, '—');
     if (t.thumb && s !== 'matched') shot.append(el('span', 'badge label', '候選'));
     if (t.artists !== t.original) artist.append(el('small', null, '　' + t.original));
     song.append(el('div', 'title', t.track), artist);
-    song.append(el('div', 'why', s === 'matched' ? t.source_type.replace(/_/g, ' ') + (t.approved ? ' · 人工核准' : '') : s === 'pending' ? '等待搜尋' : t.reason + (t.candidates.length ? ' · ' + t.candidates.length + ' 個候選' : '')));
+    song.append(el('div', 'why', s === 'matched' ? t.source_type.replace(/_/g, ' ') + (t.approved ? ' · 人工核准' : '') : manual(t) ? '尚未搜尋 · 請手動更新' : t.reason + (t.candidates.length ? ' · ' + t.candidates.length + ' 個候選' : '')));
     if (pend(t)) { item.classList.add('queued'); song.append(el('div', 'why queued label', '待匯出的決定')); }
     head.append(el('div', 'serial', pad(t.position, 3)), shot, song, el('span', 'pill label p-' + s, LABEL[s]));
     head.onclick = () => {
@@ -327,7 +331,12 @@ function list() {
       if (was) item.append(detail(t)); else item.lastChild.remove();
     };
     item.append(head); box.append(item);
-  });
+  };
+  // Unsearched tracks go last, under a note; every row keeps its playlist number.
+  const rest = shown.filter(manual);
+  shown.filter(t => !manual(t)).forEach(row);
+  if (rest.length) box.append(el('div', 'byhand', '以下 ' + rest.length + ' 首尚未搜尋，請手動更新：展開曲目，貼上 YouTube 網址後核准。'));
+  rest.forEach(row);
 }
 function open(position) {
   const item = document.getElementById('t' + position); if (!item) return;
