@@ -1,6 +1,6 @@
 # Spotify → YouTube Playlist Workflow
 
-可重複執行、可中斷續跑的 Python CLI MVP。保留 Spotify 曲目順序，保存 YouTube 搜尋候選，依 YAML 規則產生影片對照與人工審核清單。此版本不建立或修改 YouTube 播放清單。
+可重複執行、可中斷續跑的 Python CLI MVP。保留 Spotify 曲目順序，保存 YouTube 搜尋候選，依 YAML 規則產生影片對照與人工審核清單。第二階段可把配對結果寫入一個由本工具建立的**私人** YouTube 播放清單（預設只預覽，加 `--write` 才寫入），不會碰帳號中其他播放清單。
 
 ## 快速開始
 
@@ -23,7 +23,7 @@ if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 
 Windows 後續指令請將 `python` 替換為 `.\.venv\Scripts\python.exe`，不需啟用環境。
 
-在 `.env` 填入 `SPOTIFY_CLIENT_ID` 與 `YOUTUBE_API_KEY`。Spotify 使用 PKCE，不需要 Client Secret；Google OAuth 欄位保留供 Phase 2。勿將真實憑證貼到程式碼或提交 Git。
+在 `.env` 填入 `SPOTIFY_CLIENT_ID` 與 `YOUTUBE_API_KEY`。Spotify 使用 PKCE，不需要 Client Secret；寫入 YouTube 播放清單另需 OAuth 用戶端檔，見下方「寫入 YouTube 播放清單」。勿將真實憑證貼到程式碼或提交 Git。
 
 1. 在 Spotify Developer Dashboard 建立 App，將 Redirect URI 設為 `http://127.0.0.1:8888/callback`，需與 `.env` 完全一致。
 2. Spotify App 與登入帳號必須符合其 Developer Dashboard 的存取資格、允許使用者與歌單權限。若回傳 403，先檢查目前的開發模式限制與歌單權限。
@@ -90,6 +90,42 @@ python -m app import-review "<playlist-slug>" review-decisions-XXXX.json
 - `import-review` 以 schema 驗證決定檔；Spotify 快照（`source_hash`）不同就整份拒絕，逐筆核對 position 與曲目 ID。清單內的影片直接核准；網址提出的影片先以 `videos.list` 查詢加入候選（1 單位配額）再核准。核准紀錄多一個 `reviewer` 欄位（名稱、`via: import-review`、`export_id`），本機核准沒有此欄位。
 - 該曲目已有影片不同的人工核准時預設略過，加 `--overwrite` 才覆寫（前次決定保留在 `previous`）；與既有核准相同的視為已套用。單筆失敗（影片不在候選池、配額 HTTP 429 等）不影響其他筆，結束時印出摘要；有失敗或略過時 exit code 為 1。重跑同一份檔案會從未完成的部分繼續。
 
+### 寫入 YouTube 播放清單（第二階段）
+
+API Key 只能讀取；寫入播放清單需要以 OAuth 登入你自己的 YouTube 帳號。只會操作本工具建立並記錄在 `youtube-playlist.json` 的那一個私人播放清單，不會列出、讀取、修改或刪除帳號中任何其他播放清單。
+
+一次性設定（在 Google Cloud Console，使用與 API Key 相同的專案）：
+
+1. 「OAuth 同意畫面」：使用者類型選「外部」，發布狀態維持「測試中」，把自己的 Google 帳號加入「測試使用者」。
+2. 「憑證」→「建立憑證」→「OAuth 用戶端 ID」→ 應用程式類型選「電腦版應用程式」。
+3. 下載 JSON 設定檔，存成 `tokens/youtube-client.json`（`tokens/` 已被 Git 忽略；不要貼到任何地方）。
+
+```bash
+# 開啟瀏覽器登入並同意「管理你的 YouTube 帳戶」；token 存於 tokens/youtube.json（權限 600）
+python -m app youtube-login
+
+# 預覽（預設）：不寫入、不需登入。列出將建立或沿用的清單、加入／更換／移除與略過的曲目、預估配額
+python -m app publish "<playlist-slug>"
+
+# 實際寫入；第一次建立私人清單，標題預設「<Spotify 歌單名稱>（YouTube 測試）」
+python -m app publish "<playlist-slug>" --write
+python -m app publish "<playlist-slug>" --write --title "我的測試清單"
+```
+
+Windows PowerShell：
+
+```powershell
+.\.venv\Scripts\python.exe -m app youtube-login
+.\.venv\Scripts\python.exe -m app publish "<playlist-slug>"
+.\.venv\Scripts\python.exe -m app publish "<playlist-slug>" --write
+```
+
+- 只寫入 matched 的曲目，依歌單原始順序；review、not_found 與未搜尋的曲目跳過並列出。之後新配對的曲目以 `snippet.position` 插在原順序的位置。人工改選影片的曲目會在原位置更換；不再 matched 的曲目會從清單移除（預覽時先列出）。
+- 每完成一筆就把進度寫入 `data/playlists/<slug>/youtube-playlist.json`（清單 ID、各曲目的 position、Spotify ID、影片 ID、playlistItem ID、寫入時間），與來源、候選、配對、人工核准分開；`publish` 不會修改那些檔案。
+- 每次 `--write` 開始時先核對 YouTube 上的清單：清單不存在或不再是私人時停下，不會重建或改隱私設定；清單中出現非本工具加入的項目時停下，不會刪除；上次已寫入但來不及記錄的項目會補記，不重複加入；YouTube 上順序被調整過時停下。
+- 配額：建立清單、加入、刪除各 50 單位，核對每頁 1 單位，每日 10,000 單位（與以網址查影片共用），第一天約可加入 199 首。用完時保留進度、回報已完成與剩餘筆數並以非 0 結束，隔天（台灣時間約下午 4 點後）重跑同一指令會從剩下的繼續。影片已刪除或設為私人而無法加入時，該筆標為失敗並繼續；人工改選影片後重跑才會再試。
+- OAuth 同意畫面在「測試中」時，授權 7 天後到期；到期或被撤銷時程式會提示重新執行 `youtube-login`。
+
 `--root /path/to/run` 可設定獨立資料目錄；`--rules /path/to/rules.yaml` 可指定規則。兩個全域選項放在子命令前。`.env` 讀取自 root；預設規則來自本專案。請以 editable install 使用此 MVP。
 
 ## 產出
@@ -103,6 +139,7 @@ python -m app import-review "<playlist-slug>" review-decisions-XXXX.json
 - `dashboard.html`：進度追蹤網頁（搜尋進度環、各步驟狀態、依歌單順序的總覽格、逐首搜尋與比對狀態、候選影片縮圖與判斷理由）。每次搜尋、重算或核准後自動更新，用瀏覽器開啟並重新整理即可。單一檔案，歌單資料內嵌於頁面；外部請求只有兩種：向 YouTube 圖片主機（`i.ytimg.com`）載入候選影片縮圖，以及向 Google Fonts 載入標題字體 Dela Gothic One（離線時改用系統黑體）。
 - `approvals.json`：人工核准、說明及前次決定，與自動判斷分離。
 - `mapping-history.json`：完成每次重算後保存的判斷快照。
+- `youtube-playlist.json`：第二階段的寫入紀錄（只在 `publish --write` 後出現）。
 
 `cache/youtube-search.json` 跨歌單重用相同查詢；每次 API 成功即保存。搜尋失敗不會當作空結果。所有持久化檔案採原子替換；程序鎖防止同一 root 同時寫入。多個報表間不是資料庫交易，中斷後執行 resume 或 review 即可重建一致報表。
 
@@ -145,3 +182,6 @@ Spotify 本機歌曲、不可用項目或 podcast 會明確中止匯入並標示
 - [Spotify Playlist Items](https://developer.spotify.com/documentation/web-api/reference/get-playlists-items)（使用 `/items`，讀取 `item` 並相容舊 `track` 欄位）
 - [Spotify 開發模式遷移說明](https://developer.spotify.com/documentation/web-api/tutorials/february-2026-migration-guide)
 - [YouTube search.list](https://developers.google.com/youtube/v3/docs/search/list)
+- [Google OAuth：電腦版應用程式（loopback、PKCE）](https://developers.google.com/identity/protocols/oauth2/native-app)
+- [YouTube playlists.insert](https://developers.google.com/youtube/v3/docs/playlists/insert)、[playlistItems.insert](https://developers.google.com/youtube/v3/docs/playlistItems/insert)、[playlistItems.list](https://developers.google.com/youtube/v3/docs/playlistItems/list)、[playlistItems.delete](https://developers.google.com/youtube/v3/docs/playlistItems/delete)
+- [YouTube 配額成本](https://developers.google.com/youtube/v3/determine_quota_cost)、[錯誤代碼](https://developers.google.com/youtube/v3/docs/errors)

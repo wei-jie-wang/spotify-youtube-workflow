@@ -40,6 +40,26 @@ DECISIONS = {"type": "object", "required": ["export_id", "source_hash", "reviewe
                        "note": dict(TEXT, maxLength=500), "supplied": {"type": "boolean"}}}}}}
 
 
+# youtube-playlist.json: Phase 2 write log, keyed by Spotify position. Kept apart from the mapping and approvals.
+VIDEO = {"type": "string", "pattern": "^[A-Za-z0-9_-]{11}$"}
+SPOTIFY_ID = {"type": "string", "pattern": "^[A-Za-z0-9]{22}$"}
+WRITTEN = {"type": "object", "required": ["position", "spotify_track_id", "video_id", "playlist_item_id", "written_at"], "additionalProperties": False,
+           "properties": {"position": {"type": "integer", "minimum": 1}, "spotify_track_id": SPOTIFY_ID, "video_id": VIDEO,
+                          "playlist_item_id": TEXT, "written_at": TEXT}}
+FAILED = {"type": "object", "required": ["position", "spotify_track_id", "video_id", "reason", "at"], "additionalProperties": False,
+          "properties": {"position": {"type": "integer", "minimum": 1}, "spotify_track_id": SPOTIFY_ID, "video_id": VIDEO,
+                         "reason": TEXT, "at": TEXT}}
+PENDING = {"type": "object", "required": ["action", "at"], "additionalProperties": False,
+           "properties": {"action": {"enum": ["create", "insert", "delete"]}, "at": TEXT, "position": {"type": "integer", "minimum": 1},
+                          "spotify_track_id": SPOTIFY_ID, "video_id": VIDEO, "playlist_item_id": TEXT}}
+PLAYLIST = {"type": "object", "required": ["playlist_id", "title", "created_at", "items", "failed", "pending"], "additionalProperties": False,
+            "properties": {"playlist_id": {"type": ["string", "null"], "pattern": "^[A-Za-z0-9_-]+$"}, "title": dict(TEXT, maxLength=150),
+                           "created_at": {"type": ["string", "null"]},
+                           "items": {"type": "object", "propertyNames": {"pattern": "^[1-9][0-9]*$"}, "additionalProperties": WRITTEN},
+                           "failed": {"type": "object", "propertyNames": {"pattern": "^[1-9][0-9]*$"}, "additionalProperties": FAILED},
+                           "pending": {"oneOf": [{"type": "null"}, PENDING]}}}
+
+
 def schema(value, specification):
     errors = sorted(Draft202012Validator(specification).iter_errors(value), key=lambda e: str(e.path))
     if errors:
@@ -90,3 +110,17 @@ def candidates(data, document):
             raise ValueError("無效 search_status")
         schema(entry["candidates"], {"type": "array", "items": CANDIDATE})
         schema(entry.get("manual", []), {"type": "array", "items": CANDIDATE})
+
+
+def playlist(data, record):
+    schema(record, PLAYLIST)
+    if bool(record["playlist_id"]) != bool(record["created_at"]):
+        raise ValueError("youtube-playlist.json 的 playlist_id 與 created_at 不一致")
+    for group in ("items", "failed"):
+        for key, entry in record[group].items():
+            position = int(key)
+            if entry["position"] != position or position > len(data["tracks"]) or data["tracks"][position - 1]["spotify_track_id"] != entry["spotify_track_id"]:
+                raise ValueError(f"youtube-playlist.json 第 {key} 首與 Spotify 快照不一致")
+    ids = [item["playlist_item_id"] for item in record["items"].values()]
+    if len(ids) != len(set(ids)):
+        raise ValueError("youtube-playlist.json 有重複的 playlistItem ID")

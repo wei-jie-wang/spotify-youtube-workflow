@@ -3,7 +3,7 @@
 - Keep Spotify source, YouTube candidates, rules, and human approvals separate.
 - Never commit credentials or log request URLs containing API keys.
 - Preserve playlist order, explicit failure states, and human approvals.
-- No YouTube playlist writes in the MVP.
+- YouTube playlist writes (Phase 2) are limited to the private playlist this tool created and recorded in `youtube-playlist.json`. Never list, modify or delete any other playlist. Writes require the explicit `--write` flag; the default is a preview.
 - Run `python -m unittest discover -s tests -v` and `python -m app validate-all` for functional changes.
 - Commit matching-rule changes separately from implementation where practical.
 - GitHub destination must be the user’s personal account. Verify the authenticated account and remote owner before creating or pushing a repository; do not assume an organization account.
