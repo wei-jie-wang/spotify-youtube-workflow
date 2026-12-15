@@ -91,7 +91,7 @@ window.UNSEAL = boot => {
 };
 function offlineSink(D) {
   const KEY = 'spotify-youtube-review:' + D.export_id;
-  let store = {reviewer: '', decisions: {}}, durable = true;
+  let store = {reviewer: '', decisions: {}, videos: {}}, durable = true;
   try { store = Object.assign(store, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { durable = false; }
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(store)); } catch (e) { durable = false; } count(); };
   const bar = document.createElement('div'), wrap = document.createElement('div'), total = document.createElement('b'), what = document.createElement('span');
@@ -118,6 +118,21 @@ function offlineSink(D) {
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     msg.textContent = '已下載 ' + decisions.length + ' 筆決定。請把檔案交給擁有者匯入；此頁的決定仍保留，可繼續修改後再匯出。';
   };
+  // YouTube's public oEmbed endpoint names a video without an API key. Only the video ID is sent.
+  async function lookup(id) {
+    if (store.videos[id]) return store.videos[id];
+    let r;
+    try {
+      r = await fetch('https://www.youtube.com/oembed?format=json&url=' + encodeURIComponent('https://www.youtube.com/watch?v=' + id),
+        {credentials: 'omit', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(10000)});
+    } catch (e) { return null; }
+    if (r.status === 400 || r.status === 404) throw new Error('YouTube 上找不到這支影片，請確認網址是否正確。');
+    const info = r.ok ? await r.json().catch(() => null) : null;
+    // A video that forbids embedding answers 401: it exists, but stays unnamed until the owner's import.
+    if (!info || typeof info.title !== 'string' || !info.title) return null;
+    store.videos[id] = {title: info.title, channel: String(info.author_name || '')}; save();
+    return store.videos[id];
+  }
   function decide(t, videoIdValue, kind, note, supplied) {
     if (!note || !note.trim()) throw new Error('核准需提供審核說明');
     // A video supplied by URL carries no type: the owner's import works it out once the video has been looked up.
@@ -131,10 +146,14 @@ function offlineSink(D) {
     mode: '離線審核 · 決定留在此瀏覽器，完成後匯出決定檔',
     pending: position => store.decisions[position] || null,
     approve: (t, c, kind, note) => decide(t, c.video_id, kind, note, false),
-    candidate: (t, url, note) => {
+    video: id => store.videos[id] || null,
+    lookup: lookup,
+    candidate: async (t, url, note) => {
       const found = videoId(url);
       if (!found) throw new Error('請提供 YouTube 影片網址，例如 https://www.youtube.com/watch?v=...');
+      if (!note || !note.trim()) throw new Error('核准需提供審核說明');
       const listed = t.candidates.find(c => c.video_id === found);
+      if (!listed) await lookup(found);
       decide(t, found, listed ? listed.suggested : null, note, !listed);
     },
     revoke: position => { delete store.decisions[position]; save(); },

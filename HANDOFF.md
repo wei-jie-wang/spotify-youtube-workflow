@@ -1,18 +1,18 @@
 # Spotify → YouTube Workflow 交接文件
 
-更新日期：2026-12-12。這是工作交接摘要，另一台電腦或新的助理可由此接手。逐日的執行紀錄與數字在 `CHANGELOG.md`；兩者不一致時，以較新的 CHANGELOG 條目和實際檔案為準。
+更新日期：2026-12-15。這是工作交接摘要，另一台電腦或新的助理可由此接手。逐日的執行紀錄與數字在 `CHANGELOG.md`；兩者不一致時，以較新的 CHANGELOG 條目和實際檔案為準。
 
 ## 一句話現況
 
-第一階段（把 Spotify 歌單對應到 YouTube 官方影片）的程式已完成並通過 CI。真實歌單「少年遊」311 首已搜尋 309 首，其中 50 首自動配對、251 首等人工審核、8 首找不到。加密的線上審核頁已發布，審核者的決定檔還沒回來。
+第一階段（把 Spotify 歌單對應到 YouTube 官方影片）的程式已完成並通過 CI。真實歌單「少年遊」311 首已搜尋 309 首，其中 74 首已配對（自動 50、人工核准 24）、227 首等人工審核、8 首找不到。加密的線上審核頁已發布，審核者的第一批決定檔（24 筆）已於 2026-12-15 匯入。
 
-使用者接下來想**先測試第二階段**（把配對結果寫進 YouTube 播放清單），不等審核回來。第二階段尚未實作，也還沒有得到使用者的正式授權，見下方「下一步：第二階段」。
+使用者於 2026-12-12 同意開始第二階段（把配對結果寫進 YouTube 私人播放清單），先用已 matched 的曲目測試。程式已實作並通過離線測試，但尚未登入、尚未實際寫入，見下方「第二階段」。
 
 ## 接手後先做的三件事
 
 1. 讀 `AGENTS.md`、本文件、`CHANGELOG.md` 最後兩段、`README.md`。
 2. 確認這台電腦上有沒有歌單資料（`data/playlists/少年遊-0gh4ZDRLKmIVfGJNnN5RtC/`）。資料不在 Git 裡，見「換電腦要帶的東西」。
-3. 問使用者是否正式開始第二階段。得到明確同意前，不要實作或執行任何 YouTube 播放清單寫入。
+3. 第二階段已獲同意並已實作。`youtube-login` 與 `publish --write` 由使用者本人決定何時執行；助理不要自行執行寫入。
 
 ## 使用者的工作習慣
 
@@ -28,15 +28,15 @@
 
 ## 進度
 
-| # | 步驟 | 狀態（2026-12-12） |
+| # | 步驟 | 狀態（2026-12-15） |
 |---|---|---|
 | 1 | 匯入 Spotify 歌單 | 完成：311 首，保留原始順序 |
 | 2 | 藝人別名表 | 第一輪完成：161 個 Artist ID 中 70 筆有已確認別名、77 筆保留原名、14 筆待查 |
 | 3 | 搜尋 YouTube 候選 | 309 / 311 首。第 310、311 首未搜尋（1 首失敗待重試、1 首未搜尋） |
 | 4 | 登錄官方頻道 | 3 個：滾石唱片、福茂唱片、相信音樂 |
-| 5 | 自動比對 | matched 50、review 251、not_found 8（另 2 首未搜尋） |
-| 6 | 人工審核 | 本機核准 0 筆；線上審核頁已發布，尚未收到任何決定檔 |
-| 7 | 寫入 YouTube 播放清單（第二階段） | 未實作、未授權 |
+| 5 | 自動比對 | matched 74（含人工核准 24）、review 227、not_found 8（另 2 首未搜尋） |
+| 6 | 人工審核 | 已匯入 24 筆（審核者 LU 第一批，#2 至 #31 之間），其餘審核中 |
+| 7 | 寫入 YouTube 播放清單（第二階段） | 已實作、離線測試通過；尚未登入、尚未實際寫入 |
 
 使用者已表示不需要再排程搜尋。剩下 2 首在審核頁上標示「請手動更新」，由審核者貼網址補上；要補搜的話手動跑一次 `resume` 即可。
 
@@ -69,7 +69,7 @@
 | `cache/youtube-search.json` | 數 MB | 建議帶。之後離線重算或補搜時可省配額。 |
 | `cache/` 其餘內容 | 約 70 MB | 不需要（舊的 Python 與查核暫存）。 |
 | `.env` | 很小 | 要，內含 `SPOTIFY_CLIENT_ID` 與 `YOUTUBE_API_KEY`。請用安全的方式搬移，不要貼到對話、不要進 Git。 |
-| `tokens/` | 很小 | 不需要。Spotify 授權過期可重新 `login`；第二階段不會用到 Spotify。 |
+| `tokens/` | 很小 | `youtube-client.json` 要帶（或在新電腦重新下載）；其餘 token 可重新登入取得。不要進 Git、不要貼到對話。 |
 | `.venv/` | — | 不要搬，在新電腦重建。 |
 
 用隨身碟、AirDrop 或加密壓縮檔搬移都可以。不要為了搬移而把這些加入 Git。
@@ -80,7 +80,7 @@
 - `artist-inventory.json`：每首曲目對應的 Spotify Artist ID；別名靠它才會套用
 - `youtube-candidates.json`：搜尋狀態與候選；以網址提供的影片在各曲目的 `manual`
 - `youtube-mapping.json`：配對結果，第二階段的輸入
-- `approvals.json`：人工核准。目前還沒有這個檔案，第一次核准或匯入決定檔後才會出現
+- `approvals.json`：人工核准，目前 24 筆
 - `dashboard.html`、`review.md`、`mapping-history.json`、`channel-survey.md`
 
 ## 環境
@@ -94,7 +94,7 @@ python3 -m venv .venv
 .venv/bin/python -m app validate-all
 ```
 
-目前 44 項測試。Windows 的指令寫法見 `README.md`。相依套件：PyYAML、jsonschema、cryptography。
+目前 59 項測試。Windows 的指令寫法見 `README.md`。相依套件：PyYAML、jsonschema、cryptography。
 
 ## 審核
 
@@ -134,46 +134,46 @@ python3 -m venv .venv
 - 審核者以網址提出的影片，匯入時每筆用 1 單位 YouTube 配額查證。
 - 匯入時只核對歌單版本，無法驗證決定檔真的來自審核者本人。
 - 審核頁沒有影片類型選單（使用者要求拿掉），類型由系統依標題與頻道判定；審核說明欄位保留（使用者要求保留）。
-- 只在 Chrome 驗證過。對真實資料還沒有做過非 dry-run 的匯入。
+- 只在 Chrome 驗證過。真實決定檔的匯入已於 2026-12-15 完成第一次，24 筆全部成功。
 
-## 下一步：第二階段（寫入 YouTube 播放清單）
+## 第二階段（寫入 YouTube 播放清單）
 
 ### 目前的狀態
 
-使用者在 2026-12-12 問能不能先測試第二階段。助理回答可以，並提出下面的做法；使用者接著表示設定 OAuth 要到另一台電腦做，因此建立這份交接文件。**使用者還沒有說「開始做第二階段」**，請在新對話裡先取得明確同意。
+使用者於 2026-12-12 明確同意開始第二階段，並已在 Google Cloud 建好「電腦版應用程式」OAuth 用戶端，檔案在 `tokens/youtube-client.json`（不要讀出或貼出內容）。程式已實作並通過離線測試，**但還沒有登入、也還沒有實際寫入過**：
 
-### 開始前必須處理
+- `youtube-login` 尚未執行，`tokens/youtube.json` 還不存在。登入由使用者本人在終端機執行。
+- 任何 `publish --write` 都還沒執行，YouTube 上還沒有測試清單。第一次寫入由使用者決定。
+- 真實資料的預覽（2026-12-15）：將建立「少年遊（YouTube 測試）」，加入 74 首，略過 review 227、not_found 8、未搜尋 2，預估 3,750 單位（1 天）。
 
-1. **解除規則限制**：`AGENTS.md` 目前寫著「No YouTube playlist writes in the MVP」。使用者同意後，連同 `AGENTS.md`、`README.md` 與本文件一起更新。
-2. **OAuth 授權**：現有的 `YOUTUBE_API_KEY` 只能讀取，寫入播放清單要用 OAuth 登入使用者的 YouTube 帳號。這一步只有使用者本人能做。
-3. **配額**：依助理記憶，建立播放清單與每加入一支影片各約 50 單位，每日 10,000 單位，也就是一天約 200 支，且與搜尋共用配額。**實作前請對照 YouTube Data API 官方文件確認這些數字**。
+### 使用者接下來要做的事
 
-### 帶使用者設定 OAuth 的步驟（實作時請對照 Google 官方文件確認畫面）
+```bash
+.venv/bin/python -m app youtube-login
+.venv/bin/python -m app publish "少年遊-0gh4ZDRLKmIVfGJNnN5RtC"           # 預覽，登入後會順便與 YouTube 核對
+.venv/bin/python -m app publish "少年遊-0gh4ZDRLKmIVfGJNnN5RtC" --write   # 使用者確認後才執行
+```
 
-1. 到 Google Cloud Console，選擇當初建立 YouTube API 金鑰的同一個專案。
-2. 設定 OAuth 同意畫面：使用者類型選「外部」，發布狀態維持「測試中」，把使用者自己的 Google 帳號加入測試使用者。
-3. 建立憑證 → OAuth 用戶端 ID → 應用程式類型選「電腦版應用程式」。
-4. 下載用戶端設定檔，放在專案的 `tokens/` 底下（已被 Git 忽略）。不要貼到對話。
-5. 程式第一次執行時會開瀏覽器請使用者登入並同意，之後把取得的 token 存在 `tokens/`。
+### 規則與行為重點
 
-注意：同意畫面在「測試中」狀態時，授權可能約 7 天就過期，需要重新登入。程式要能處理過期並提示重新授權。
+- `AGENTS.md` 已改為：只允許寫入本工具建立並記錄在 `youtube-playlist.json` 的私人播放清單；不得列出、修改、刪除任何其他清單；寫入需明確加 `--write`，預設是預覽。
+- OAuth：loopback（只綁 `127.0.0.1`、隨機 port）、PKCE S256、`state` 檢查、`access_type=offline`、`prompt=consent`；scope 只有 `https://www.googleapis.com/auth/youtube`。同意畫面在「測試中」時 refresh token 7 天到期，程式會提示重新 `youtube-login`。
+- 寫入紀錄存在歌單資料夾的 `youtube-playlist.json`，與來源、候選、配對、核准分開；`publish` 不改其他檔案。每筆寫入前記下「進行中」、完成後記下結果，所以中斷或配額用完後重跑不會重複加入。
+- 每次 `--write` 先核對：清單不存在或不是私人 → 停下；有非本工具加入的項目 → 停下、不刪除；順序被人調整過 → 停下。
+- 配額（2026-12-12 對照官方文件）：建立清單、加入、刪除各 50 單位，`playlists.list`／`playlistItems.list` 各 1 單位，每日 10,000 單位。
 
-### 助理建議、使用者尚未否決的測試設計
+### 尚未驗證
 
-- 新建一個**私人**的測試播放清單，不碰帳號裡任何既有的播放清單。
-- 先放目前 matched 的 50 首，依歌單原順序；review 與 not_found 的曲目跳過並明確列出。
-- 先做預覽模式：列出會加入的影片但不寫入，使用者看過再正式執行。
-- 逐首記錄寫入狀態，可中斷續跑，重跑不重複加入；配額用完時明確回報並可隔天續跑。
-- 寫入紀錄與來源、候選、配對、人工核准分開存放。
-- 既有慣例可參考 `app/spotify.py`（PKCE OAuth 與 token 刷新）、`app/workflow.py`（checkpoint、程序鎖、原子寫入）。
-
-實作後照 `AGENTS.md` 跑測試與 `validate-all`，並更新 README、CHANGELOG 與本文件。
+- 實際 OAuth 流程、實際寫入、`snippet.position` 在真實清單上的行為（新建清單應為手動排序；若 YouTube 回 `manualSortRequired`，需在 YouTube Studio 把排序改為「手動」）。
+- 影片無法加入時的錯誤：程式把 404 `videoNotFound` 與 403 `forbidden` 視為單首失敗並繼續，其他錯誤一律停下；私人影片實際回傳哪一種尚未實測。
 
 ## 程式結構
 
 | 檔案 | 職責 |
 |---|---|
-| `app/__main__.py` | CLI：`login`、`import-spotify`、`map-youtube`、`resume`、`review`、`approve`、`serve`、`export-review`、`import-review`、`validate`、`validate-all` |
+| `app/__main__.py` | CLI：`login`、`import-spotify`、`map-youtube`、`resume`、`review`、`approve`、`serve`、`export-review`、`import-review`、`youtube-login`、`publish`、`validate`、`validate-all` |
+| `app/youtube_account.py` | 第二階段的 YouTube OAuth（loopback、PKCE）、token 刷新、帶授權的 API 呼叫 |
+| `app/publish.py` | 第二階段：預覽、寫入私人播放清單、核對與 checkpoint |
 | `app/spotify.py` | PKCE OAuth、token 刷新、分頁讀取、快照檢查 |
 | `app/youtube.py` | 搜尋（每次最多 10 個候選）、以網址查單一影片 |
 | `app/aliases.py` | 依 Spotify Artist ID 解析每首曲目各藝人的可用名稱與搜尋名稱 |
@@ -184,12 +184,12 @@ python3 -m venv .venv
 | `app/remote.py` | 給其他人審核：加密靜態頁匯出（`export-review`）與決定檔匯入（`import-review`） |
 | `app/storage.py`、`app/validation.py`、`app/api.py` | 原子寫入與 hash、資料驗證、HTTP 重試（錯誤訊息不含 API key） |
 | `rules/youtube-matching.yaml` | 類型優先序、排除與版本模式、Topic 政策、已登錄的官方頻道 |
-| `tests/` | 44 項離線測試 |
+| `tests/` | 59 項離線測試 |
 | `examples/demo/` | 合成示範資料，不是真實歌單 |
 
 ## YouTube 配額（第一階段）
 
-搜尋一次花 100 單位，每日約 100 次搜尋；以網址查單一影片花 1 單位。配額在太平洋時間午夜重置，約為台灣時間下午 4 點。用完時 API 回 HTTP 429，程式會保留進度並停下，之後 `resume` 可續跑。
+搜尋一次花 100 單位，每日約 100 次搜尋（註：2026-12-12 查官方配額頁，現在寫的是 `search.list` 每次 1 單位、另有每日 100 次的獨立上限，未實測）；以網址查單一影片花 1 單位。配額在太平洋時間午夜重置，約為台灣時間下午 4 點。用完時 API 回 HTTP 429，程式會保留進度並停下，之後 `resume` 可續跑。
 
 先前那台 macOS 上用過 launchd 的一次性排程跑 `resume`，都已執行完並自行移除，目前沒有任何排程。
 
@@ -199,7 +199,7 @@ python3 -m venv .venv
 
 1. 原始來源、搜尋候選、比對規則、人工核准必須分離；重算不可覆蓋人工核准。
 2. 需求文件中的 198 首只是範例，實際曲目數以 API 為準（目前 311 首）。
-3. 第一階段不做 YouTube 播放清單寫入。第二階段是否開始，待使用者在新對話確認。
+3. 第一階段不做 YouTube 播放清單寫入。第二階段已於 2026-12-12 由使用者同意開始：只寫入本工具建立的私人測試清單，預設預覽、`--write` 才寫入。
 
 別名：
 
@@ -215,7 +215,7 @@ python3 -m venv .venv
 
 審核與介面：
 
-10. 不新增「非官方影片」類型。審核頁不讓審核者選影片類型；審核說明欄位保留。
+10. 不新增「非官方影片」類型。審核頁不讓審核者選影片類型；審核說明欄位保留。審核者選了非官方上傳的影片（伴唱、KTV、個人頻道）時，以審核者的決定為主，照常匯入，不退回重選（使用者 2026-12-15 確認）。
 11. 給其他人審核採「靜態頁＋匯回決定檔」，內容以密碼保護，放在 GitHub Pages 的 `gh-pages` 分支。
 12. 尚未搜尋的曲目列在清單最後，並標示請手動更新。
 13. 視覺方向：歐美精品時尚感，黑白為主但不是簡約風。標題與數字用 Dela Gothic One，內文用黑體，影片縮圖用彩色，狀態色為黑、藍、朱紅。使用者否決過灰藍樸素配色、紫粉霓虹配色、黑白縮圖，以及金色與暗紅的狀態色。
@@ -228,10 +228,10 @@ python3 -m venv .venv
 - 每首歌一次基本查詢、最多 10 個候選，可能找不到實際存在的影片；可用「貼上網址」補救。
 - 曲名與藝人是文字比對，不分析聲音或畫面。
 - 來源歌單變動後不會自動同步。
-- 審核頁會向 `i.ytimg.com` 載入縮圖、向 Google Fonts 載入標題字體。
+- 審核頁會向 `i.ytimg.com` 載入縮圖、向 Google Fonts 載入標題字體；線上審核頁另會以影片 ID 向 `www.youtube.com/oembed` 查詢審核者貼上的影片標題（不需金鑰）。禁止嵌入的影片查不到標題，要等匯入時才知道。
 - 自動判定的影片類型可能不準（例如標題沒寫 Official MV 的官方 MV 會被記成「藝人官方頻道其他影片」），只影響紀錄分類，不影響配對到哪支影片。
 - 頻道證據的查核由 sub agent 完成，主對話沒有逐筆複查。
 
 ## 可貼給下一個助理的接手提示
 
-> 請先閱讀本 repository 的 AGENTS.md、HANDOFF.md、CHANGELOG.md 最後兩段，以及 README.md，並照 HANDOFF.md「使用者的工作習慣」回覆與操作（繁體中文、commit 與 push 前一律先問）。第一階段已完成：歌單「少年遊」311 首已搜尋 309 首，matched 50、review 251、not_found 8；加密的線上審核頁已發布在 GitHub Pages，決定檔尚未回來。我想先測試第二階段，把目前已配對的曲目寫進一個私人的 YouTube 測試播放清單。請先確認這台電腦上有沒有 `data/` 與 `.env`，再跟我確認是否正式開始第二階段，然後帶我設定 YouTube 的 OAuth。開始前不要寫入任何 YouTube 播放清單；不要輸出任何憑證內容。
+> 請先閱讀本 repository 的 AGENTS.md、HANDOFF.md、CHANGELOG.md 最後兩段，以及 README.md，並照 HANDOFF.md「使用者的工作習慣」回覆與操作（繁體中文、commit 與 push 前一律先問）。第一階段已完成：歌單「少年遊」311 首已搜尋 309 首，matched 74、review 227、not_found 8；加密的線上審核頁已發布在 GitHub Pages，第一批決定檔已匯入，其餘審核中。第二階段（寫入私人 YouTube 測試播放清單）已實作：`youtube-login` 與 `publish`（預設預覽，`--write` 才寫入），但我還沒登入、也還沒實際寫入。請先確認這台電腦上有沒有 `data/`、`.env` 與 `tokens/youtube-client.json`（只確認存在，不要讀出內容），再帶我登入並看預覽。不要自行執行 `--write`；不要輸出任何憑證內容。

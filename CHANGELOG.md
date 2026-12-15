@@ -147,3 +147,22 @@
 
 - 尚未搜尋的曲目固定列在清單最後並加上「請手動更新」說明；未搜尋但已由人工核准的曲目顯示為「已配對」。
 - 拿掉審核頁的影片類型下拉選單（使用者表示會造成困擾）。核准時記錄系統依標題與頻道判定的類型；審核者以網址提出的影片在決定檔中不帶類型，`import-review` 查到影片後才判定。決定檔的 `source_type` 改為可省略，舊的決定檔仍可匯入。
+
+## 2026-12-12
+
+### 第二階段：寫入 YouTube 私人播放清單（已實作，尚未實際執行）
+
+- 使用者於 2026-12-12 明確同意開始第二階段，先以目前 matched 的曲目測試。`AGENTS.md` 的「No YouTube playlist writes in the MVP」改為只允許寫入本工具建立並記錄在 `youtube-playlist.json` 的私人播放清單，且需明確加上 `--write`。
+- 新增 `youtube-login`：讀取 `tokens/youtube-client.json`（「電腦版應用程式」OAuth 用戶端），走 loopback 流程（只綁 `127.0.0.1`、由系統挑選的隨機 port、PKCE S256、`state` 檢查、`access_type=offline`、`prompt=consent`），scope 只要求 `https://www.googleapis.com/auth/youtube`。token 存於 `tokens/youtube.json`（權限 600、原子寫入）；access token 過期自動以 refresh token 更新，refresh 失敗（如 `invalid_grant`）時提示重新登入。輸出與錯誤訊息不含 token、client secret、授權碼。
+- 新增 `publish <slug> [--write] [--title]`：預設只預覽（不寫檔、不呼叫寫入 API、未登入也能跑），列出將建立／沿用的清單、加入、更換、移除、略過的曲目與預估配額。`--write` 第一次建立 `privacyStatus=private` 的清單，之後只操作記錄的清單 ID；依歌單原始順序以 `snippet.position` 插入；改選影片會在原位置更換；不再 matched 會移除；每筆寫入前後 checkpoint。每次開始先以 `playlists.list`（只查記錄的 ID）與 `playlistItems.list` 核對：清單不存在或不是私人就停下；出現非本工具記錄的項目就停下且不刪除；上次已寫入但未記錄的項目會補記，不重複加入。配額用盡保留進度並回報已完成／剩餘筆數；影片已刪除或私人時該筆標為失敗並繼續。
+- `api.request` 支援 HTTP method、JSON body、空回應（204），錯誤訊息附上 Google 的錯誤 reason（如 `quotaExceeded`），仍不含網址與回應內容；寫入請求不自動重試，避免重複加入。
+- `youtube-playlist.json` 新增 jsonschema，納入 `validate`／`validate-all`（檔案不存在時不檢查）。
+- 依官方文件確認：`playlists.insert`、`playlistItems.insert`、`playlistItems.delete` 各 50 單位，`playlists.list`、`playlistItems.list` 各 1 單位；每日 10,000 單位，太平洋時間午夜重置。配額用盡時官方文件列為 HTTP 403、reason `quotaExceeded`（第一階段實際觀察到的是 429，兩者都視為配額用盡）。另外官方配額頁目前寫明 `search.list` 每次 1 單位、另有每日 100 次的獨立上限，與第一階段記錄的「每次 100 單位」不同，尚未實測。同意畫面在「測試中」時，refresh token 7 天到期。
+- 驗證：59 項離線測試通過（新增 15 項，`tests/test_publish.py`，以假的 API 函式模擬，不連網）；`validate-all` 通過。以真實資料執行預覽：將建立「少年遊（YouTube 測試）」，加入 50 首，略過 review 251、not_found 8、未搜尋 2，預估 2,550 單位（1 天）。尚未執行 `youtube-login` 與任何 `--write`，實際 OAuth 流程與 YouTube 寫入都還沒有實測。
+
+## 2026-12-15
+
+### 第一批審核結果與審核頁標題修正（已完成）
+
+- 匯入審核者 LU 的第一批決定檔：24 筆全部套用，其中 7 筆為網址提出。匯入前逐筆對照影片標題與曲名、藝人，皆相符。
+- 修正線上審核頁：審核者貼上網址後，原本只顯示「YouTube 影片 ＋ 影片 ID」，看起來像亂碼。現在會向 YouTube 的公開 oEmbed 查詢並顯示真正的標題與頻道；找不到影片時直接拒絕；禁止嵌入的影片顯示「無法取得影片標題，請點開確認」。已用無頭 Chrome 實際操作驗證。

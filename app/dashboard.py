@@ -220,7 +220,7 @@ function addForm(t) {
   note.id = 'note-url-' + t.position; note.type = 'text'; note.placeholder = '審核說明（必填）'; note.setAttribute('aria-label', '審核說明');
   go.textContent = '提出這支';
   go.onclick = () => send(go, msg, () => SINK.candidate(t, url.value, note.value), t.position);
-  box.append(url, note, go, el('div', 'hint', '只檢查網址格式；影片標題與頻道將由擁有者匯入時查證。'), msg); return box;
+  box.append(url, note, go, el('div', 'hint', '送出後會顯示影片標題，請確認是否正確；擁有者匯入時會再查證一次。'), msg); return box;
 }
 const pad = (n, w) => String(n).padStart(w, '0');
 function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
@@ -283,8 +283,9 @@ function detail(t) {
   if (SINK) top.append(addForm(t));
   d.append(top);
   const p = pend(t), shown = t.candidates.slice();
-  // A video the reviewer supplied by URL has no title yet; show it as its own card until the owner imports it.
-  if (p && !shown.some(c => c.video_id === p.video_id)) shown.push({video_id: p.video_id, title: 'YouTube 影片 ' + p.video_id, channel: '待擁有者匯入時查證', channel_id: null, reasons: [], supplied: true});
+  // A video the reviewer supplied by URL is its own card until the owner imports it, named once YouTube has told us.
+  const known = p && SINK.video(p.video_id);
+  if (p && !shown.some(c => c.video_id === p.video_id)) shown.push({video_id: p.video_id, title: known ? known.title : '無法取得影片標題，請點開確認', channel: known ? known.channel : '待擁有者匯入時查證', channel_id: null, reasons: [], supplied: true});
   if (!shown.length) d.append(el('div', 'query', t.search === 'completed' ? '這次搜尋沒有候選影片。' : '這首尚未搜尋，請手動更新：貼上 YouTube 網址後核准。'));
   const grid = el('div', 'cands');
   shown.forEach(c => {
@@ -302,6 +303,9 @@ function detail(t) {
       body.append(el('div', 'act on label', '待匯出'), el('div', 'hint', p.note), undo);
     } else if (current) body.append(el('div', 'act on label', t.approved ? '已選用 · 人工核准' : '已選用'));
     else if (SINK) body.append(approveButton(t, c));
+    if (c.supplied && !known) SINK.lookup(c.video_id).then(v => {
+      if (v) { body.querySelector('.t').textContent = v.title; body.querySelector('.ch').textContent = v.channel; }
+    }).catch(e => { body.querySelector('.t').textContent = e.message; });
     card.append(shot, body); grid.append(card);
   });
   if (shown.length) d.append(grid);
