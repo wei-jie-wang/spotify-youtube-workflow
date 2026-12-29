@@ -42,9 +42,10 @@ def main():
     importing.add_argument("--overwrite", action="store_true", help="覆寫影片不同的既有人工核准")
     importing.add_argument("--dry-run", action="store_true", help="只檢查並印出摘要，不寫入、不使用配額")
     sub.add_parser("youtube-login", help="以 OAuth 登入要寫入播放清單的 YouTube 帳號")
-    publishing = sub.add_parser("publish", help="把 matched 曲目寫入本工具建立的私人播放清單；預設只預覽")
+    publishing = sub.add_parser("publish", help="把曲目寫入本工具建立的私人播放清單；預設只預覽、只含 matched")
     publishing.add_argument("slug")
     publishing.add_argument("--write", action="store_true", help="實際寫入 YouTube（會消耗配額）")
+    publishing.add_argument("--provisional", action="store_true", help="待審核的曲目也先以最可能的候選影片寫入，標為暫定")
     publishing.add_argument("--title", help="第一次建立時的播放清單名稱；預設為「<歌單名稱>（YouTube 測試）」")
     approval = sub.add_parser("approve")
     approval.add_argument("slug")
@@ -115,9 +116,9 @@ def main():
                 from .youtube_account import Account
                 account = Account(root)
                 if not args.write:
-                    print("\n".join(publish.preview(root, args.slug, args.title, account.call if account.logged_in() else None)))
+                    print("\n".join(publish.preview(root, args.slug, args.title, account.call if account.logged_in() else None, args.provisional)))
                     return 0
-                lines, failures, problem = publish.run(root, args.slug, account.call, args.title)
+                lines, failures, problem = publish.run(root, args.slug, account.call, args.title, args.provisional)
                 print("\n".join(lines))
                 if failures:
                     print(f"無法加入 {len(failures)} 首（影片可能已刪除或設為私人），已標為失敗；改選影片後重跑會再試：")

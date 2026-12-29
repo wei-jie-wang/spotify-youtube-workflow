@@ -2,6 +2,7 @@
 import json
 import re
 
+from .matching import plausible, ranked
 from .storage import write
 
 PAGE = """<!doctype html>
@@ -396,7 +397,7 @@ def build(slug, data, mapped, candidates, artists, rules, generated_at):
     tracks = []
     for t, row, state in zip(data["tracks"], mapped["tracks"], search):
         entry = candidates["tracks"][str(t["position"])]
-        shown = sorted(row["assessments"], key=lambda c: (c["rejected"], len(c["reasons"])))
+        shown = ranked(row["assessments"])
         manual = {c["video_id"] for c in entry.get("manual", [])}
         tracks.append({
             "position": t["position"], "spotify_track_id": t["spotify_track_id"], "track": t["track_name"], "original": "、".join(t["artists"]),
@@ -404,7 +405,7 @@ def build(slug, data, mapped, candidates, artists, rules, generated_at):
             "search": state, "status": row["status"], "reason": row["reason"], "url": row["youtube_url"],
             "source_type": row["source_type"], "approved": row["approved"],
             # Thumbnail: the selected video, else the most plausible candidate still in play.
-            "thumb": row["youtube_video_id"] or next((c["video_id"] for c in shown if not c["rejected"]), None),
+            "thumb": row["youtube_video_id"] or next((c["video_id"] for c in plausible(row["assessments"])), None),
             "queries": [q for q in (entry.get("query"), entry.get("fallback", {}).get("query")) if q],
             "candidates": [{"video_id": c["video_id"], "title": c["title"], "channel": c["channel_title"], "channel_id": c["channel_id"],
                             "source_type": c["source_type"], "reasons": c["reasons"], "rejected": c["rejected"],

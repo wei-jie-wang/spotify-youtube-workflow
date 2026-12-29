@@ -45,13 +45,15 @@ VIDEO = {"type": "string", "pattern": "^[A-Za-z0-9_-]{11}$"}
 SPOTIFY_ID = {"type": "string", "pattern": "^[A-Za-z0-9]{22}$"}
 WRITTEN = {"type": "object", "required": ["position", "spotify_track_id", "video_id", "playlist_item_id", "written_at"], "additionalProperties": False,
            "properties": {"position": {"type": "integer", "minimum": 1}, "spotify_track_id": SPOTIFY_ID, "video_id": VIDEO,
-                          "playlist_item_id": TEXT, "written_at": TEXT}}
+                          "playlist_item_id": TEXT, "written_at": TEXT,
+                          # Written for a track still under review; records from before this field are all matched.
+                          "provisional": {"type": "boolean"}}}
 FAILED = {"type": "object", "required": ["position", "spotify_track_id", "video_id", "reason", "at"], "additionalProperties": False,
           "properties": {"position": {"type": "integer", "minimum": 1}, "spotify_track_id": SPOTIFY_ID, "video_id": VIDEO,
                          "reason": TEXT, "at": TEXT}}
 PENDING = {"type": "object", "required": ["action", "at"], "additionalProperties": False,
            "properties": {"action": {"enum": ["create", "insert", "delete"]}, "at": TEXT, "position": {"type": "integer", "minimum": 1},
-                          "spotify_track_id": SPOTIFY_ID, "video_id": VIDEO, "playlist_item_id": TEXT}}
+                          "spotify_track_id": SPOTIFY_ID, "video_id": VIDEO, "playlist_item_id": TEXT, "provisional": {"type": "boolean"}}}
 PLAYLIST = {"type": "object", "required": ["playlist_id", "title", "created_at", "items", "failed", "pending"], "additionalProperties": False,
             "properties": {"playlist_id": {"type": ["string", "null"], "pattern": "^[A-Za-z0-9_-]+$"}, "title": dict(TEXT, maxLength=150),
                            "created_at": {"type": ["string", "null"]},

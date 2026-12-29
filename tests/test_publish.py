@@ -38,8 +38,20 @@ class FakeYouTube:
 
     def __init__(self, quota=None, missing=()):
         self.playlists, self.calls, self.quota, self.missing, self.counter = {}, [], quota, set(missing), 0
+        # One entry per playlistItems write: None works, "lost" is carried out but answers 409, "refused" only answers 409.
+        self.trouble = []
 
     def __call__(self, method, path, params=None, body=None):
+        trouble = self.trouble.pop(0) if self.trouble and method != "GET" and path == "playlistItems" else None
+        if trouble != "refused":
+            result = self.answer(method, path, params, body)
+        else:
+            self.calls.append((method, path))
+        if trouble:
+            raise APIError(409, "API HTTP 409（SERVICE_UNAVAILABLE）", "SERVICE_UNAVAILABLE")
+        return result
+
+    def answer(self, method, path, params=None, body=None):
         self.calls.append((method, path))
         if method != "GET":
             if self.quota is not None:
@@ -80,6 +92,10 @@ class FakeYouTube:
 
 class PublishTests(unittest.TestCase):
     def setUp(self):
+        for name, value in (("PAUSE", 0), ("RETRY_WAITS", (0, 0, 0))):
+            patcher = patch("app.publish." + name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
@@ -106,6 +122,22 @@ class PublishTests(unittest.TestCase):
         write(self.path / "approvals.json", approvals)
         run(self.root, self.slug, RULES, offline=True)
 
+    def set_candidates(self, position, *found):
+        """found: (video ID, title); a title with the artist and song has the fewest doubts, "karaoke" is rejected."""
+        doc = read(self.path / "youtube-candidates.json")
+        doc["tracks"][str(position)]["candidates"] = [dict(video_id=i, title=t, channel_id=CHANNEL, channel_title="Someone") for i, t in found]
+        write(self.path / "youtube-candidates.json", doc)
+        run(self.root, self.slug, RULES, offline=True)
+
+    def publish(self, fake, provisional=False):
+        return publish.run(self.root, self.slug, fake, provisional=provisional)
+
+    def preview(self, fake=None, provisional=False):
+        return "\n".join(publish.preview(self.root, self.slug, api=fake, provisional=provisional))
+
+    def items(self):
+        return read(self.path / "youtube-playlist.json")["items"]
+
     def snapshot(self):
         return {p.name: p.read_bytes() for p in self.path.iterdir()}
 
@@ -114,7 +146,7 @@ class PublishTests(unittest.TestCase):
         lines = "\n".join(publish.preview(self.root, self.slug))
         self.assertEqual(before, self.snapshot())
         self.assertIn("將建立私人播放清單「測試歌單（YouTube 測試）」", lines)
-        self.assertIn("將加入 3 首", lines)
+        self.assertIn("將加入（已配對，依歌單原始順序） 3 首", lines)
         self.assertIn("#2 Song 2", lines)
         self.assertIn("無法與 YouTube 核對", lines)
         self.assertIn("預估配額：200 單位", lines)
@@ -176,7 +208,7 @@ class PublishTests(unittest.TestCase):
         publish.run(self.root, self.slug, fake)
         self.set_matched(4, video(4))
         self.set_matched(2, video(2))
-        self.assertIn("將加入 2 首", "\n".join(publish.preview(self.root, self.slug, api=fake)))
+        self.assertIn("將加入（已配對，依歌單原始順序） 2 首", "\n".join(publish.preview(self.root, self.slug, api=fake)))
         publish.run(self.root, self.slug, fake)
         self.assertEqual(fake.videos(), [video(n) for n in range(1, 6)])
 
@@ -229,6 +261,185 @@ class PublishTests(unittest.TestCase):
             publish.run(self.root, self.slug, fake)
         self.assertIn("不會自動重建", str(caught.exception))
         self.assertEqual(fake.writes(), [])
+
+    def test_provisional_adds_best_review_candidate_in_order(self):
+        self.set_candidates(2, (video(2, "a"), "Artist A Song 2 karaoke"), (video(2, "b"), "Unclear"), (video(2, "c"), "Artist A Song 2"))
+        self.set_candidates(4, (video(4), "Artist A Song 4 karaoke"))
+        guarded = self.snapshot()
+        text = self.preview(provisional=True)
+        self.assertIn("將加入（已配對，依歌單原始順序） 3 首", text)
+        self.assertIn("將加入（暫定，尚待審核） 1 首", text)
+        self.assertIn(f"〔暫定〕Artist A Song 2（{video(2, 'c')}）", text)
+        self.assertIn("[not_found：候選全部被排除] #4", text)
+        self.assertNotIn("〔暫定〕", self.preview())
+        fake = FakeYouTube()
+        lines, failures, problem = self.publish(fake, True)
+        self.assertIsNone(problem)
+        self.assertEqual(fake.videos(), [video(1), video(2, "c"), video(3), video(5)])
+        self.assertEqual({k: v["provisional"] for k, v in self.items().items()}, {"1": False, "2": True, "3": False, "5": False})
+        self.assertTrue(any("〔暫定〕" in line for line in lines))
+        after = self.snapshot()
+        after.pop("youtube-playlist.json")
+        self.assertEqual(guarded, after)
+
+    def test_no_candidates_is_skipped_with_reason(self):
+        self.assertIn("[not_found：沒有候選] #2", self.preview(provisional=True))
+
+    def test_provisional_never_reuses_a_video(self):
+        self.set_candidates(2, (video(5), "Artist A Song 2"), (video(2), "Unclear"))  # First choice belongs to matched track 5.
+        self.set_candidates(4, (video(2), "Artist A Song 4"))  # Its only candidate is taken by track 2.
+        self.assertIn("[可用的候選影片都已用於其他曲目] #4", self.preview(provisional=True))
+        fake = FakeYouTube()
+        self.publish(fake, True)
+        self.assertEqual(fake.videos(), [video(1), video(2), video(3), video(5)])
+
+    def test_matched_later_takes_the_video_from_a_provisional_track(self):
+        self.set_candidates(2, (video(2), "Artist A Song 2"), (video(2, "w"), "Unclear"))
+        fake = FakeYouTube()
+        self.publish(fake, True)
+        self.set_matched(4, video(2))
+        self.publish(fake)
+        self.assertEqual(fake.videos(), [video(1), video(2, "w"), video(3), video(2), video(5)])
+
+    def test_approving_the_provisional_video_only_changes_the_flag(self):
+        self.set_candidates(2, (video(2), "Artist A Song 2"))
+        fake = FakeYouTube()
+        self.publish(fake, True)
+        self.set_matched(2, video(2))
+        self.assertIn("將由暫定轉為正式（影片相同，不花配額） 1 首", self.preview(fake))
+        fake.calls.clear()
+        lines, _, problem = self.publish(fake)
+        self.assertIsNone(problem)
+        self.assertEqual(fake.writes(), [])
+        self.assertFalse(self.items()["2"]["provisional"])
+
+    def test_approving_another_video_replaces_the_provisional_one(self):
+        self.set_candidates(2, (video(2), "Artist A Song 2"))
+        fake = FakeYouTube()
+        self.publish(fake, True)
+        self.set_matched(2, video(2, "w"))
+        self.publish(fake)
+        self.assertEqual(fake.videos(), [video(1), video(2, "w"), video(3), video(5)])
+        self.assertFalse(self.items()["2"]["provisional"])
+
+    def test_provisional_tracks_stay_without_the_flag_or_when_ranking_changes(self):
+        self.set_candidates(2, (video(2), "Unclear"))
+        fake = FakeYouTube()
+        self.publish(fake, True)
+        self.set_candidates(2, (video(2, "w"), "Artist A Song 2"), (video(2), "Unclear"))
+        self.set_candidates(4, (video(4), "Artist A Song 4"))
+        fake.calls.clear()
+        text = self.preview(fake)
+        self.assertIn("有 1 首暫定曲目仍在清單中", text)
+        self.assertIn("將移除 0 首", text)
+        self.publish(fake)
+        self.assertEqual(fake.writes(), [])
+        self.publish(fake, True)
+        self.assertEqual(fake.videos(), [video(1), video(2), video(3), video(4), video(5)])
+
+    def test_unusable_provisional_video_is_replaced_or_removed(self):
+        self.set_candidates(2, (video(2), "Artist A Song 2"))
+        self.set_candidates(4, (video(4), "Artist A Song 4"))
+        fake = FakeYouTube()
+        self.publish(fake, True)
+        self.set_candidates(2, (video(2), "Artist A Song 2 karaoke"), (video(2, "w"), "Unclear"))
+        self.set_candidates(4, (video(4), "Artist A Song 4 karaoke"))
+        self.assertIn("將移除 1 首", self.preview(fake))
+        self.publish(fake)
+        self.assertEqual(fake.videos(), [video(1), video(2, "w"), video(3), video(5)])
+        self.assertTrue(self.items()["2"]["provisional"])
+
+    def test_no_longer_matched_is_kept_as_provisional_only_with_the_flag(self):
+        self.set_candidates(5, (video(5), "Artist A Song 5"))
+        fake = FakeYouTube()
+        self.publish(fake)
+        self.unmatch(5)
+        self.assertIn("將移除 1 首", self.preview(fake))
+        fake.calls.clear()
+        self.publish(fake, True)
+        self.assertEqual(fake.writes(), [])
+        self.assertTrue(self.items()["5"]["provisional"])
+
+    def test_record_without_provisional_field_still_works(self):
+        fake = FakeYouTube()
+        self.publish(fake)
+        record = read(self.path / "youtube-playlist.json")
+        for item in record["items"].values():
+            del item["provisional"]
+        write(self.path / "youtube-playlist.json", record)
+        validation.playlist(read(self.path / "spotify.json"), record)
+        fake.calls.clear()
+        self.assertIsNone(self.publish(fake, True)[2])
+        self.assertEqual(fake.writes(), [])
+
+    def test_409_that_had_succeeded_is_not_added_twice(self):
+        self.set_candidates(2, (video(2), "Artist A Song 2"))
+        fake = FakeYouTube()
+        fake.trouble = [None, "lost"]
+        self.assertIsNone(self.publish(fake, True)[2])
+        self.assertEqual(fake.videos(), [video(1), video(2), video(3), video(5)])
+        self.assertEqual(fake.calls.count(("POST", "playlistItems")), 4)
+        self.assertTrue(self.items()["2"]["provisional"])
+
+    def test_409_that_had_failed_is_retried(self):
+        fake = FakeYouTube()
+        fake.trouble = [None, "refused", "refused"]
+        self.assertIsNone(self.publish(fake)[2])
+        self.assertEqual(fake.videos(), [video(1), video(3), video(5)])
+        self.assertEqual(fake.calls.count(("POST", "playlistItems")), 5)
+
+    def test_409_on_delete_is_checked_too(self):
+        for trouble in ("lost", "refused"):
+            fake = FakeYouTube()
+            (self.path / "youtube-playlist.json").unlink(missing_ok=True)
+            self.set_matched(3, video(3))
+            self.publish(fake)
+            self.set_matched(3, video(3, "w"))
+            fake.trouble, fake.calls = [trouble], []
+            self.assertIsNone(self.publish(fake)[2])
+            self.assertEqual(fake.videos(), [video(1), video(3, "w"), video(5)])
+            self.assertEqual(fake.calls.count(("DELETE", "playlistItems")), 1 if trouble == "lost" else 2)
+
+    def test_repeated_409_stops_and_keeps_progress(self):
+        fake = FakeYouTube()
+        fake.trouble = [None] + ["refused"] * 4
+        _, _, problem = self.publish(fake, True)
+        self.assertIn("409", problem)
+        self.assertIn("已完成 1 筆、剩餘 2 筆", problem)
+        self.assertIn("--provisional", problem)
+        self.assertEqual(fake.calls.count(("POST", "playlistItems")), 5)
+        self.assertEqual(sorted(self.items()), ["1"])
+        self.assertIsNone(self.publish(fake)[2])
+        self.assertEqual(fake.videos(), [video(1), video(3), video(5)])
+
+    def test_last_retry_that_had_succeeded_is_adopted_next_time(self):
+        fake = FakeYouTube()
+        fake.trouble = ["refused"] * 3 + ["lost"]
+        self.assertIsNotNone(self.publish(fake)[2])
+        self.assertIsNone(self.publish(fake)[2])
+        self.assertEqual(fake.videos(), [video(1), video(3), video(5)])
+
+    def test_stale_list_after_409_never_leads_to_another_insert(self):
+        fake = FakeYouTube()
+        fake.trouble = [None, "lost"]
+
+        def stale(method, path, params=None, body=None):
+            result = fake(method, path, params, body)
+            return {"items": []} if (method, path) == ("GET", "playlistItems") else result
+
+        _, _, problem = self.publish(stale)
+        self.assertIn("無法確認", problem)
+        self.assertEqual(fake.calls.count(("POST", "playlistItems")), 2)
+        self.assertIsNone(self.publish(fake)[2])
+        self.assertEqual(fake.videos(), [video(1), video(3), video(5)])
+
+    def test_quota_error_is_not_retried(self):
+        fake = FakeYouTube(quota=2)
+        _, _, problem = self.publish(fake, True)
+        self.assertIn("今日配額用完，明天下午 4 點（台灣時間）後重跑同一指令可接續", problem)
+        self.assertIn("--provisional", problem)
+        self.assertEqual(fake.calls.count(("POST", "playlistItems")), 2)
+        self.assertNotIn("--provisional", self.publish(fake)[2])
 
     def test_validation_rejects_tampered_record(self):
         publish.run(self.root, self.slug, FakeYouTube())

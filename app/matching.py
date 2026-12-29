@@ -108,3 +108,13 @@ def match(track, candidates, rules, names=None):
             "youtube_url": "https://www.youtube.com/watch?v=" + selected["video_id"] if selected else None,
             "source_type": selected["source_type"] if selected else "unknown", "approved": False,
             "reason": "多個同優先度候選，需人工確認" if ambiguous else "依規則比對", "assessments": assessments}
+
+
+def ranked(assessments):
+    """Candidates as people see them: still in play first, then the fewest doubts."""
+    return sorted(assessments, key=lambda c: (c["rejected"], len(c["reasons"])))
+
+
+def plausible(assessments):
+    """Ranked candidates still in play; the first is the thumbnail and the provisional choice in publish."""
+    return [c for c in ranked(assessments) if not c["rejected"]]

@@ -110,6 +110,10 @@ python -m app publish "<playlist-slug>"
 # 實際寫入；第一次建立私人清單，標題預設「<Spotify 歌單名稱>（YouTube 測試）」
 python -m app publish "<playlist-slug>" --write
 python -m app publish "<playlist-slug>" --write --title "我的測試清單"
+
+# 連待審核的曲目也先寫入（暫定影片），審核後再跑一次即可替換；先預覽再加 --write
+python -m app publish "<playlist-slug>" --provisional
+python -m app publish "<playlist-slug>" --provisional --write
 ```
 
 Windows PowerShell：
@@ -120,10 +124,14 @@ Windows PowerShell：
 .\.venv\Scripts\python.exe -m app publish "<playlist-slug>" --write
 ```
 
-- 只寫入 matched 的曲目，依歌單原始順序；review、not_found 與未搜尋的曲目跳過並列出。之後新配對的曲目以 `snippet.position` 插在原順序的位置。人工改選影片的曲目會在原位置更換；不再 matched 的曲目會從清單移除（預覽時先列出）。
+- 預設只寫入 matched 的曲目，依歌單原始順序；review、not_found 與未搜尋的曲目跳過並列出。之後新配對的曲目以 `snippet.position` 插在原順序的位置。人工改選影片的曲目會在原位置更換；不再 matched 的曲目會從清單移除（預覽時先列出；暫定曲目例外，見下）。
+- `--provisional`：review 的曲目也以「暫定影片」寫入，也就是進度頁縮圖那一支（未被排除、疑點最少的候選）。這只是程式的猜測，可能是翻唱、KTV 或錯的版本，仍須審核。同一支影片不會給兩首曲目，matched 優先；沒有可用候選的曲目略過並註明原因。暫定選擇只記在 `youtube-playlist.json`（`provisional: true`），不影響配對與核准。
+  - 審核後重跑 `publish --write`：核准的就是暫定影片時只改記錄、不花配額；核准另一支時在原位置更換（100 單位）。
+  - 旗標只決定「要不要加入新的暫定曲目」。已寫入的暫定曲目不論有沒有帶旗標都會留著，候選排序變動也不更換；只有暫定影片被排除、已不在候選中或被 matched 曲目用走時才改用下一支候選，沒有候選可用時才移除。
+  - 配額用完隔天續跑時要帶同樣的 `--provisional`，否則不會繼續加入剩下的暫定曲目。
 - 每完成一筆就把進度寫入 `data/playlists/<slug>/youtube-playlist.json`（清單 ID、各曲目的 position、Spotify ID、影片 ID、playlistItem ID、寫入時間），與來源、候選、配對、人工核准分開；`publish` 不會修改那些檔案。
 - 每次 `--write` 開始時先核對 YouTube 上的清單：清單不存在或不再是私人時停下，不會重建或改隱私設定；清單中出現非本工具加入的項目時停下，不會刪除；上次已寫入但來不及記錄的項目會補記，不重複加入；YouTube 上順序被調整過時停下。
-- 配額：建立清單、加入、刪除各 50 單位，核對每頁 1 單位，每日 10,000 單位（與以網址查影片共用），第一天約可加入 199 首。用完時保留進度、回報已完成與剩餘筆數並以非 0 結束，隔天（台灣時間約下午 4 點後）重跑同一指令會從剩下的繼續。影片已刪除或設為私人而無法加入時，該筆標為失敗並繼續；人工改選影片後重跑才會再試。
+- 配額：建立清單、加入、刪除各 50 單位，核對每頁 1 單位，每日 10,000 單位（與以網址查影片共用），第一天約可加入 199 首。用完時保留進度、回報已完成與剩餘筆數並以非 0 結束，隔天（台灣時間約下午 4 點後）重跑同一指令會從剩下的繼續。每筆寫入前間隔 1 秒；遇到 HTTP 409 或 500／502／503／504 時等待 5、15、45 秒，每次先核對清單、確定沒有寫入才重試，仍失敗就保留進度停下。配額用完不重試。影片已刪除或設為私人而無法加入時，該筆標為失敗並繼續；人工改選影片後重跑才會再試。
 - OAuth 同意畫面在「測試中」時，授權 7 天後到期；到期或被撤銷時程式會提示重新執行 `youtube-login`。
 
 `--root /path/to/run` 可設定獨立資料目錄；`--rules /path/to/rules.yaml` 可指定規則。兩個全域選項放在子命令前。`.env` 讀取自 root；預設規則來自本專案。請以 editable install 使用此 MVP。

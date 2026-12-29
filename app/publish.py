@@ -1,11 +1,16 @@
-"""Phase 2: write matched tracks into the one private playlist this tool created.
+"""Phase 2: write tracks into the one private playlist this tool created.
+
+Matched tracks always; with --provisional also tracks still under review, using their most
+plausible candidate. That choice lives only here and in youtube-playlist.json.
 
 Only the playlist ID recorded in youtube-playlist.json is ever read or changed; there is
 deliberately no lookup by name and no listing of the account's playlists.
 """
 from math import ceil
+import time
 from . import validation
 from .api import APIError
+from .matching import plausible
 from .storage import read, write
 from .workflow import folder, now
 
@@ -14,7 +19,10 @@ DAILY = 10000
 QUOTA = {"quotaExceeded", "rateLimitExceeded", "dailyLimitExceeded", "userRateLimitExceeded"}
 # Errors that concern one video only (removed, private, blocked); the run moves on.
 UNAVAILABLE = {(404, "videoNotFound"), (403, "forbidden")}
-
+# YouTube sometimes answers these for a write that did, or would, succeed: check, then retry.
+TRANSIENT = {409, 500, 502, 503, 504}
+PAUSE = 1  # Seconds before each write.
+RETRY_WAITS = (5, 15, 45)  # Seconds before each check-and-retry.
 
 INTERRUPTED = ("上次建立播放清單時中斷，無法確定 YouTube 上是否已建立（本工具不會列出帳號中的播放清單）。"
                "請到 YouTube Studio 確認：若已建立同名的私人清單，請手動刪除它；之後刪除 youtube-playlist.json 再重新執行。")
@@ -43,25 +51,54 @@ def new_record(title):
     return {"playlist_id": None, "title": title, "created_at": None, "items": {}, "failed": {}, "pending": None}
 
 
-def plan(mapped, record):
-    """What --write would do, from local files only. Keys are Spotify positions."""
-    record = record or new_record("")
-    wanted = {r["position"]: r for r in mapped["tracks"] if r["status"] == "matched"}
-    steps = {"add": [], "replace": [], "remove": [], "failed": [], "skipped": []}
-    for key, item in sorted(record["items"].items(), key=lambda kv: int(kv[0])):
-        row = mapped["tracks"][int(key) - 1]
-        if int(key) not in wanted:
-            steps["remove"].append((row, item))
-        elif wanted[int(key)]["youtube_video_id"] != item["video_id"]:
-            steps["replace"].append((row, item))
+def choose(mapped, items, provisional):
+    """{key: the video a track should have in the playlist}; no video is given to a second, provisional track."""
+    picks, used, options = {}, set(), {}
     for row in mapped["tracks"]:
         key = str(row["position"])
-        if row["position"] in wanted and key not in record["items"]:
-            failed = record["failed"].get(key)
-            # Retry a failed video only when the mapping now points at a different one.
-            steps["failed" if failed and failed["video_id"] == row["youtube_video_id"] else "add"].append(row)
-        elif row["status"] != "matched" and key not in record["items"]:
-            steps["skipped"].append(row)
+        if row["status"] == "matched":
+            picks[key] = {"video_id": row["youtube_video_id"], "title": None, "provisional": False}
+            used.add(row["youtube_video_id"])
+        elif row["status"] == "review" and (provisional or items.get(key, {}).get("provisional")):
+            options[key] = plausible(row["assessments"])
+    # Videos already in the playlist come first, so a mere change in ranking never swaps them.
+    for written in (True, False):
+        for key, candidates in options.items():
+            current = items.get(key, {}).get("video_id")
+            found = next((c for c in candidates if c["video_id"] not in used and (not written or c["video_id"] == current)), None)
+            if key not in picks and found:
+                picks[key] = {"video_id": found["video_id"], "title": found["title"], "provisional": True}
+                used.add(found["video_id"])
+    return picks
+
+
+def plan(mapped, record, provisional=False):
+    """What --write would do, from local files only. Every step has the row, written item, chosen video and reason.
+
+    Without provisional no new review track is added, but the ones already written stay.
+    """
+    record = record or new_record("")
+    picks = choose(mapped, record["items"], provisional)
+    steps = {k: [] for k in ("add", "replace", "remove", "promote", "demote", "kept", "failed", "skipped")}
+    for row in mapped["tracks"]:
+        key = str(row["position"])
+        item, pick, failed = record["items"].get(key), picks.get(key), record["failed"].get(key)
+        before = bool(item and item.get("provisional"))
+        if not pick:
+            kind = "remove" if item else "skipped"
+        elif not item:
+            # Retry a failed video only when a different one is chosen now.
+            kind = "failed" if failed and failed["video_id"] == pick["video_id"] else "add"
+        elif item["video_id"] != pick["video_id"]:
+            kind = "replace"
+        elif before != pick["provisional"]:
+            kind = "demote" if pick["provisional"] else "promote"
+        elif before:
+            kind = "kept"
+        else:
+            continue
+        steps[kind].append({"row": row, "item": item, "pick": pick,
+                            "why": None if pick else skip_reason(row, provisional or before)})
     return steps
 
 
@@ -72,14 +109,31 @@ def cost(steps, record):
             + COST["delete"] * len(steps["remove"]))
 
 
-def skip_reason(row):
-    if row.get("reason", "").startswith("搜尋尚未完成"):
+def skip_reason(row, provisional=False):
+    usable = plausible(row["assessments"])
+    if row["reason"].startswith("搜尋尚未完成") and not usable:
         return "未搜尋"
-    return row["status"]
+    if usable:
+        return "可用的候選影片都已用於其他曲目" if provisional else row["status"]
+    return row["status"] + ("：候選全部被排除" if row["assessments"] else "：沒有候選")
 
 
-def label(row):
-    return f"#{row['position']} {row['track']} — {', '.join(row['artists'])}"
+def label(row, pick=None):
+    text = f"#{row['position']} {row['track']} — {', '.join(row['artists'])}"
+    return text + (f"〔暫定〕{pick['title']}（{pick['video_id']}）" if pick and pick["provisional"] else "")
+
+
+def out_of_quota(error):
+    return isinstance(error, APIError) and (error.status == 429 or error.reason in QUOTA)
+
+
+def quota_message(provisional):
+    return ("今日配額用完，明天下午 4 點（台灣時間）後重跑同一指令可接續（配額每天約下午 4 點重置；若現在還沒到，今天 4 點後即可）"
+            + again(provisional))
+
+
+def again(provisional):
+    return "。重跑時請同樣加上 --provisional" if provisional else ""
 
 
 def listing(api, playlist_id):
@@ -121,7 +175,8 @@ def reconcile(api, record):
                 and entry["video_id"] == pending["video_id"]):
             # The insert succeeded but the process stopped before recording it.
             items[str(pending["position"])] = {"position": pending["position"], "spotify_track_id": pending["spotify_track_id"],
-                                               "video_id": entry["video_id"], "playlist_item_id": entry["id"], "written_at": now()}
+                                               "video_id": entry["video_id"], "playlist_item_id": entry["id"], "written_at": now(),
+                                               "provisional": pending.get("provisional", False)}
             by_id[entry["id"]] = str(pending["position"])
             notes.append(f"補記上次已寫入但未記錄的項目：#{pending['position']}")
             continue
@@ -132,7 +187,8 @@ def reconcile(api, record):
     present = {e["id"] for e in live}
     for key in [k for k, item in items.items() if item["playlist_item_id"] not in present]:
         if not (pending and pending["action"] == "delete" and pending["playlist_item_id"] == items[key]["playlist_item_id"]):
-            notes.append(f"#{key} 記錄的項目已不在 YouTube 清單中，將重新加入")
+            notes.append(f"#{key} 記錄的項目已不在 YouTube 清單中，"
+                         + ("帶 --provisional 時會重新加入（暫定）" if items[key].get("provisional") else "將重新加入"))
         del items[key]
     order = [int(by_id[e["id"]]) for e in live if e["id"] in by_id and by_id[e["id"]] in items]
     if order != sorted(order):
@@ -140,7 +196,7 @@ def reconcile(api, record):
     return dict(record, items=items, pending=None), notes
 
 
-def preview(root, slug, title=None, api=None):
+def preview(root, slug, title=None, api=None, provisional=False):
     """Read-only. Returns printable lines; never writes a file or calls a write API."""
     path, data, mapped, record = load(root, slug)
     lines = ["預覽：未寫入任何檔案、未對 YouTube 做任何寫入。確認後加上 --write 才會實際執行。"]
@@ -157,20 +213,33 @@ def preview(root, slug, title=None, api=None):
     elif record:
         record, notes = reconcile(api, record)
         lines += ["YouTube 核對：與記錄一致。"] + notes
-    steps = plan(mapped, record)
-    lines.append(f"將加入 {len(steps['add'])} 首（依歌單原始順序）：")
-    lines += ["  " + label(r) for r in steps["add"]]
-    lines.append(f"將更換 {len(steps['replace'])} 首：")
-    lines += [f"  {label(row)}：{item['video_id']} → {row['youtube_video_id']}" for row, item in steps["replace"]]
-    lines.append(f"將移除 {len(steps['remove'])} 首（不再是 matched）：")
-    lines += [f"  {label(row)}（目前 {row['status']}）" for row, _ in steps["remove"]]
+    steps = plan(mapped, record, provisional)
+
+    def section(heading, chosen, text):
+        lines.append(f"{heading} {len(chosen)} 首" + ("：" if chosen else ""))
+        lines.extend("  " + text(s) for s in chosen)
+
+    def named(s):
+        return label(s["row"], s["pick"])
+
+    section("將加入（已配對，依歌單原始順序）", [s for s in steps["add"] if not s["pick"]["provisional"]], named)
+    if provisional:
+        section("將加入（暫定，尚待審核）", [s for s in steps["add"] if s["pick"]["provisional"]], named)
+    section("將更換", steps["replace"], lambda s: f"{named(s)}：{s['item']['video_id']} → {s['pick']['video_id']}")
+    section("將移除", steps["remove"], lambda s: f"{label(s['row'])}（{s['why']}）")
+    section("將由暫定轉為正式（影片相同，不花配額）", steps["promote"], named)
+    if steps["demote"]:
+        section("將由正式轉為暫定（已不再是 matched，影片保留，不花配額）", steps["demote"], named)
+    if steps["kept"]:
+        lines.append(f"有 {len(steps['kept'])} 首暫定曲目仍在清單中，維持不動" + ("。" if provisional else "（沒有加 --provisional 也不會移除）："))
+        if not provisional:
+            lines += ["  " + named(s) for s in steps["kept"]]
     if steps["failed"]:
-        lines.append(f"先前加入失敗、影片未改選，略過 {len(steps['failed'])} 首：")
-        lines += [f"  {label(r)}：{record['failed'][str(r['position'])]['reason']}" for r in steps["failed"]]
+        section("先前加入失敗、影片未改選，略過", steps["failed"], lambda s: f"{named(s)}：{record['failed'][str(s['row']['position'])]['reason']}")
     groups = {}
-    for row in steps["skipped"]:
-        groups.setdefault(skip_reason(row), []).append(row)
-    lines.append("略過 " + "、".join(f"{k} {len(v)}" for k, v in groups.items()) + " 首：" if groups else "略過 0 首")
+    for s in steps["skipped"]:
+        groups.setdefault(s["why"], []).append(s["row"])
+    lines.append(f"略過 {len(steps['skipped'])} 首" + ("（" + "、".join(f"{k} {len(v)}" for k, v in groups.items()) + "）：" if groups else ""))
     for reason, rows in groups.items():
         lines += [f"  [{reason}] " + label(r) for r in rows]
     units = cost(steps, record)
@@ -187,7 +256,7 @@ def stopping(error):
     return isinstance(error, APIError) and not (error.status, error.reason) in UNAVAILABLE
 
 
-def run(root, slug, api, title=None):
+def run(root, slug, api, title=None, provisional=False):
     """--write. Returns (lines, failures, error); every finished write is already checkpointed."""
     path, data, mapped, record = load(root, slug)
     target = path / "youtube-playlist.json"
@@ -211,69 +280,125 @@ def run(root, slug, api, title=None):
                 raise ValueError("建立播放清單時連線中斷。" + INTERRUPTED) from None
             # YouTube answered with an error, so nothing was created; start clean next time.
             target.unlink()
-            quota = error.status == 429 or error.reason in QUOTA
-            raise ValueError(("YouTube 配額已用完，" if quota else str(error) + "；") + "尚未建立播放清單，之後重跑即可。") from None
+            raise ValueError("尚未建立播放清單。" + (quota_message(provisional) + "。" if out_of_quota(error) else str(error) + "之後重跑即可。")) from None
         record.update(playlist_id=created["id"], created_at=now(), pending=None)
         save()
         lines.append(f"已建立私人播放清單「{record['title']}」（{record['playlist_id']}）")
     else:
         if title and title != record["title"]:
             lines.append("注意：已有記錄的播放清單，--title 不會改名。")
-        record, notes = reconcile(api, record)
+        try:
+            record, notes = reconcile(api, record)
+        except APIError as error:
+            if out_of_quota(error):
+                raise ValueError(quota_message(provisional) + "。") from None
+            raise
         save()
         lines += notes
-    steps = plan(mapped, record)
-    work = [("remove", row, item) for row, item in steps["remove"]] + [("replace", row, item) for row, item in steps["replace"]]
-    work += [("add", row, None) for row in steps["add"]]
+    steps = plan(mapped, record, provisional)
+    for kind, text in (("promote", "已由暫定轉為正式 "), ("demote", "已由正式轉為暫定 ")):
+        for s in steps[kind]:
+            record["items"][str(s["row"]["position"])]["provisional"] = s["pick"]["provisional"]
+            lines.append(text + label(s["row"], s["pick"]))
+    save()
+    work = [(action, s) for action in ("remove", "replace", "add") for s in steps[action]]
     done, failures = 0, []
 
+    def settled():
+        """After an unclear answer: did the pending write happen? Raises Stop when YouTube's list cannot tell."""
+        nonlocal record
+        pending = record["pending"]
+        key = str(pending["position"])
+        try:
+            found, _ = reconcile(api, record)
+        except APIError as error:
+            if out_of_quota(error):
+                raise
+            # The check failed, not the write; never read its status as the write's result.
+            raise Stop(f"核對播放清單時失敗：{error}") from None
+        if set(record["items"]) - set(found["items"]) - {key}:
+            # Probably a stale list; retrying on it could add a duplicate.
+            raise Stop("YouTube 回傳的清單缺少已寫入的曲目，無法確認這一筆是否成功")
+        if (key in found["items"]) != (pending["action"] == "insert"):
+            return False
+        record = found
+        save()
+        return True
+
+    def attempt(*request):
+        """Send the pending write. Returns None when a check shows an earlier try had succeeded."""
+        time.sleep(PAUSE)
+        problem = None
+        for wait in (None,) + tuple(RETRY_WAITS):
+            try:
+                if wait is not None:
+                    time.sleep(wait)
+                    if settled():
+                        return None
+                return api(*request)
+            except Stop as error:
+                problem = error
+            except APIError as error:
+                if error.status not in TRANSIENT:
+                    raise
+                problem = error
+        raise problem
+
     def delete(row, item):
+        key = str(row["position"])
         record["pending"] = {"action": "delete", "position": row["position"], "playlist_item_id": item["playlist_item_id"], "at": now()}
         save()
         try:
-            api("DELETE", "playlistItems", {"id": item["playlist_item_id"]})
+            attempt("DELETE", "playlistItems", {"id": item["playlist_item_id"]})
         except APIError as error:
             if error.status != 404:
                 raise
-        del record["items"][str(row["position"])]
+        record["items"].pop(key, None)
         record["pending"] = None
         save()
 
-    def insert(row):
+    def insert(row, pick):
         key = str(row["position"])
         index = sum(1 for k in record["items"] if int(k) < row["position"])
         record["pending"] = {"action": "insert", "position": row["position"], "spotify_track_id": row["spotify_track_id"],
-                             "video_id": row["youtube_video_id"], "at": now()}
+                             "video_id": pick["video_id"], "provisional": pick["provisional"], "at": now()}
         save()
         try:
-            added = api("POST", "playlistItems", {"part": "snippet"}, {"snippet": {
+            added = attempt("POST", "playlistItems", {"part": "snippet"}, {"snippet": {
                 "playlistId": record["playlist_id"], "position": index,
-                "resourceId": {"kind": "youtube#video", "videoId": row["youtube_video_id"]}}})
+                "resourceId": {"kind": "youtube#video", "videoId": pick["video_id"]}}})
         except APIError as error:
             if stopping(error):
                 raise
             record["failed"][key] = {"position": row["position"], "spotify_track_id": row["spotify_track_id"],
-                                     "video_id": row["youtube_video_id"], "reason": f"HTTP {error.status} {error.reason}", "at": now()}
+                                     "video_id": pick["video_id"], "reason": f"HTTP {error.status} {error.reason}", "at": now()}
             record["pending"] = None
             save()
-            failures.append((row, record["failed"][key]["reason"]))
-            return
-        record["items"][key] = {"position": row["position"], "spotify_track_id": row["spotify_track_id"],
-                                "video_id": row["youtube_video_id"], "playlist_item_id": added["id"], "written_at": now()}
+            failures.append((row, ("〔暫定〕" if pick["provisional"] else "") + record["failed"][key]["reason"]))
+            return False
+        if added:
+            record["items"][key] = {"position": row["position"], "spotify_track_id": row["spotify_track_id"], "video_id": pick["video_id"],
+                                    "playlist_item_id": added["id"], "written_at": now(), "provisional": pick["provisional"]}
         record["failed"].pop(key, None)
         record["pending"] = None
         save()
+        return True
 
     try:
-        for action, row, item in work:
+        for action, s in work:
             if action in ("remove", "replace"):
-                delete(row, item)
-            if action in ("replace", "add"):
-                insert(row)
+                delete(s["row"], s["item"])
+            written = action == "remove" or insert(s["row"], s["pick"])
             done += 1
-            lines.append({"remove": "已移除 ", "replace": "已更換 ", "add": "已加入 "}[action] + label(row))
-    except APIError as error:
-        quota = error.status == 429 or error.reason in QUOTA
-        cause = "YouTube 配額已用完（每日於太平洋時間午夜重置，約台灣時間下午 4 點）" if quota else str(error)
-        return lines, failures, f"{cause}。已完成 {done} 筆、剩餘 {len(work) - done} 筆，進度已保存；之後重跑同一指令會從剩下的繼續。"
+            if written:
+                lines.append({"remove": "已移除 ", "replace": "已更換 ", "add": "已加入 "}[action] + label(s["row"], s["pick"]))
+    except (APIError, Stop) as error:
+        progress = f"已完成 {done} 筆、剩餘 {len(work) - done} 筆，進度已保存"
+        if out_of_quota(error):
+            return lines, failures, f"{quota_message(provisional)}。{progress}。"
+        if isinstance(error, Stop) or error.status in TRANSIENT:
+            cause = f"YouTube 暫時無法完成寫入，已等待並核對 {len(RETRY_WAITS)} 次仍未成功（{str(error).rstrip('。')}）"
+        else:
+            cause = str(error).rstrip("。")
+        return lines, failures, f"{cause}。{progress}；之後重跑同一指令會從剩下的繼續{again(provisional)}。"
     return lines, failures, None
